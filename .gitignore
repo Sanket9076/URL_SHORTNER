@@ -107,6 +107,5 @@ dist
 
 # IDEs and Editors
 .idea/
-.vscode/
 *.swp
 config.bat
