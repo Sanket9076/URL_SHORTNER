@@ -1,59 +1,94 @@
 # URL Shortener
 
-A modern full-stack URL shortening application built with React, Vite, Java, Spring Boot, and MongoDB.
+A full-stack URL shortening application built with **React**, **Vite**, **Java 21**, **Spring Boot 3**, **Spring Security**, and **MongoDB**.
 
 ## Demo
 
 ![URL Shortener Demo](demo.webp)
 
 ## Features
-- **User Authentication**: Secure sign up and login functionality using JWT and Spring Security.
-- **URL Shortening**: Convert long, clunky URLs into short, easy-to-manage links.
-- **Link Management**: View your entire history of shortened links along with the total number of clicks each link has received on your personal dashboard.
-- **Modern UI**: Clean, responsive, and dynamic interface featuring 3D animated background typography using Three.js and fluid animations via Framer Motion.
+- **User Authentication**: Sign up, login, and logout using BCrypt password hashing, Spring Security, and JWT tokens stored in `HttpOnly` cookies.
+- **URL Shortening**: Convert long URLs into 7-character short links anonymously, or create custom slugs when signed in.
+- **Atomic Click Analytics**: Every redirect (`GET /{shortCode}`) atomically increments click counts in MongoDB.
+- **Dashboard & Link Management**: View total clicks, active links, search/sort your links, copy short URLs, and delete links you own.
+- **Modern UI**: Responsive dark glassmorphism interface featuring 3D animated starfield background (Three.js) and Framer Motion animations.
 
 ## Tech Stack
-**Frontend**: React 18, Vite, Tailwind CSS, Framer Motion, React Three Fiber, React Router, Redux Toolkit
-**Backend**: Java 21, Spring Boot 3, Spring Security, Spring Data MongoDB, JSON Web Tokens (JWT)
+- **Frontend**: React 18, Vite, Tailwind CSS, Framer Motion, React Three Fiber, TanStack Router, TanStack Query, Redux Toolkit, Recharts
+- **Backend**: Java 21, Spring Boot 3.4, Spring Security, Spring Data MongoDB, Bean Validation, JJWT (`io.jsonwebtoken`)
+- **Database**: MongoDB
+
+## Project Structure
+```text
+URL_SHORTNER/
+├── BACKEND/                  # Java 21 + Spring Boot 3 Maven project
+│   ├── src/main/java/com/urlshortener/
+│   ├── src/main/resources/application.yml
+│   ├── src/test/java/com/urlshortener/
+│   ├── Dockerfile
+│   ├── .env.example
+│   └── pom.xml
+├── FRONTEND/                 # React 18 + Vite application
+│   ├── src/
+│   ├── index.html
+│   ├── package.json
+│   └── vite.config.js
+├── DEPLOYMENT_GUIDE.md
+└── README.md
+```
 
 ## Getting Started
 
 ### Prerequisites
-- Node.js (v18+)
-- MongoDB (Running locally or via Atlas)
+- **Java 21** (JDK 21 or newer)
+- **Apache Maven 3.9+**
+- **MongoDB** (running locally on `mongodb://localhost:27017/url-shortner` or via MongoDB Atlas)
 
-### Installation
+### Running Locally
 
-1. Clone the repository:
+1. **Clone the repository:**
    ```bash
    git clone https://github.com/Sanket9076/URL_SHORTNER.git
    cd URL_SHORTNER
    ```
 
-2. Install backend dependencies:
+2. **Configure environment variables (optional for local defaults):**
+   Copy `BACKEND/.env.example` or export environment variables:
+   - `MONGO_URI` (default: `mongodb://localhost:27017/url-shortner`)
+   - `APP_URL` (default: `http://localhost:8080`)
+   - `FRONTEND_URL` (optional extra CORS origin)
+   - `JWT_SECRET` (use a strong 32+ character secret in production)
+
+3. **Start the Spring Boot Backend (Default Port: `8080`):**
    ```bash
    cd BACKEND
-   npm install
+   mvn spring-boot:run
    ```
 
-3. Install frontend dependencies:
-   ```bash
-   cd ../FRONTEND
-   npm install
-   ```
-
-### Running Locally
-
-1. Start the Backend Server (Default Port: 3000)
-   ```bash
-   cd BACKEND
-   npm run dev
-   ```
-
-2. Start the Frontend Application (Default Port: 5173)
+4. **Start the Frontend Application (Default Port: `5173`):**
    ```bash
    cd FRONTEND
+   npm install
    npm run dev
    ```
 
-Open your browser and navigate to `http://localhost:5173`.
+5. Open your browser and navigate to `http://localhost:5173`.
+
+## API Endpoints
+
+| Method | Endpoint | Auth | Description |
+| --- | --- | --- | --- |
+| `POST` | `/api/auth/register` | Public | Register a new user and set JWT `HttpOnly` cookie |
+| `POST` | `/api/auth/login` | Public | Authenticate user and set JWT `HttpOnly` cookie |
+| `POST` | `/api/auth/logout` | Public | Clear authentication cookie |
+| `GET` | `/api/auth/me` | Required | Get the currently authenticated user |
+| `POST` | `/api/create` | Optional | Create a short URL (custom `slug` requires authentication) |
+| `GET` | `/api/user/urls` | Required | List all short URLs owned by the signed-in user |
+| `DELETE` | `/api/urls/{id}` | Required | Delete a short URL owned by the signed-in user |
+| `GET` | `/{shortCode}` | Public | Increment click count and `302` redirect to destination URL |
+
+## Running Tests
+```bash
+cd BACKEND
+mvn test
+```

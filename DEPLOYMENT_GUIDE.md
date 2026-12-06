@@ -1,43 +1,38 @@
 # Deployment Guide
 
-Congratulations! Your URL Shortener code is fully refactored and ready for production. Follow these steps to put your application live on the actual internet!
+Follow these steps to deploy the Spring Boot backend and React frontend to production.
 
 ## 1. Setup Database (MongoDB Atlas)
-Since your database currently runs on your computer, you'll need an internet-hosted database.
-1. Go to [MongoDB Atlas](https://www.mongodb.com/cloud/atlas/register) and register for a free account.
-2. Build a new cluster (the free M0 sandbox is perfect).
+1. Go to [MongoDB Atlas](https://www.mongodb.com/cloud/atlas/register) and create a free account.
+2. Create a free M0 cluster.
 3. Create a Database User and save the **username** and **password**.
-4. In "Network Access," allow access from anywhere (`0.0.0.0/0`).
-5. Click "Connect", then "Connect your application", and copy the **Connection String** (it starts with `mongodb+srv://...`). Swap `<password>` with the password you just created. Keep this handy!
+4. Under **Network Access**, allow access as needed for your backend host (e.g., `0.0.0.0/0` for dynamic PaaS IPs).
+5. Click **Connect** -> **Drivers** and copy the connection string (`mongodb+srv://...`), replacing `<password>` with your database user password.
 
-## 2. Deploy Backend (Render)
-Render makes deploying Node/Express backends incredibly simple.
+## 2. Deploy Backend (Render via Docker)
+The `BACKEND/` directory includes a multi-stage `Dockerfile` for Java 21 + Spring Boot 3.
+
 1. Create a free account on [Render](https://render.com/).
-2. Click **New +** and select **Web Service**.
-3. Connect your GitHub account and select your `URL_SHORTNER` repository.
-4. Fill in the deployment details:
+2. Click **New +** -> **Web Service** and connect your `URL_SHORTNER` GitHub repository.
+3. Configure the service:
    - **Root Directory**: `BACKEND`
-   - **Environment**: `Node`
-   - **Build Command**: `npm install`
-   - **Start Command**: `node app.js`
-5. Scroll down to **Environment Variables** and add two variables:
-   - `MONGO_URI`: (Paste the connection string from MongoDB Atlas)
-   - `FRONTEND_URL`: (Leave this blank for now, or put your Vercel URL later to restrict access)
-6. Click **Create Web Service**. Render will now build and deploy your API! Once it's live, copy the final URL (e.g., `https://url-shortner-api.onrender.com`).
+   - **Language / Environment**: `Docker` (Render will automatically use `BACKEND/Dockerfile`)
+4. Add the following **Environment Variables**:
+   - `MONGO_URI`: Your MongoDB Atlas connection string
+   - `JWT_SECRET`: A strong random string (at least 32 characters)
+   - `APP_URL`: Your Render service URL (e.g., `https://url-shortner-api.onrender.com`)
+   - `FRONTEND_URL`: Your Vercel frontend URL (set after Step 3)
+   - `COOKIE_SECURE`: `true`
+   - `COOKIE_SAME_SITE`: `None` (required for cross-origin cookies between Vercel and Render)
+5. Click **Create Web Service** and copy your live backend URL once deployed.
 
 ## 3. Deploy Frontend (Vercel)
-Vercel turns deploying React/Vite apps into a one-click process.
-1. Create a free account on [Vercel](https://vercel.com/) and log in with GitHub.
-2. Click **Add New Project** and import your `URL_SHORTNER` repository.
-3. In the project setup:
-   - Expand the **Root Directory** setting and select `FRONTEND`.
-   - The Framework Preset should automatically be set to **Vite**.
-4. Expand the **Environment Variables** section and add:
+1. Create an account on [Vercel](https://vercel.com/) and import your `URL_SHORTNER` repository.
+2. Set the **Root Directory** to `FRONTEND` (Framework Preset: **Vite**).
+3. Add the **Environment Variable**:
    - **Name**: `VITE_API_URL`
-   - **Value**: (Paste your copied Render URL here, e.g., `https://url-shortner-api.onrender.com`)
-5. Click **Deploy**! Wait a couple of minutes, and you will get a live URL for your production-ready URL shortener!
+   - **Value**: Your live Render backend URL (e.g., `https://url-shortner-api.onrender.com`)
+4. Click **Deploy** and copy your live Vercel URL.
 
-### Final Touch
-Once your Vercel frontend is deployed, you should log back into your **Render** backend Settings, go to **Environment Variables**, and set `FRONTEND_URL` to your Vercel URL. This ensures your Backend will only accept direct requests from your own live frontend domain!
-
-Enjoy your live app! 🎉
+## 4. Final CORS Sync
+Return to Render -> **Environment Variables**, set `FRONTEND_URL` to your exact Vercel origin (e.g., `https://your-app.vercel.app`), and redeploy/restart the backend service so CORS and cookies work cleanly in production.

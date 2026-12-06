@@ -1,25 +1,23 @@
-import React, { useState } from 'react';
-import { motion } from 'framer-motion';
-import { Zap, TrendingUp, Code as CodeIcon, Globe, Copy, BarChart2, LayoutGrid, Clock, Settings, Plus } from 'lucide-react';
-import { LineChart, Line, BarChart, Bar, ResponsiveContainer } from 'recharts';
-
-const dataClicks = [
-  { name: 'Mon', clicks: 200 },
-  { name: 'Tue', clicks: 400 },
-  { name: 'Wed', clicks: 300 },
-  { name: 'Thu', clicks: 800 },
-  { name: 'Fri', clicks: 600 },
-  { name: 'Sat', clicks: 900 },
-  { name: 'Sun', clicks: 1200 },
-];
-
-const dataLinks = [
-  { name: 'M', value: 40 },
-  { name: 'T', value: 60 },
-  { name: 'W', value: 45 },
-  { name: 'T', value: 80 },
-  { name: 'F', value: 65 },
-];
+import React, { useMemo, useState } from "react";
+import { motion } from "framer-motion";
+import {
+  Zap,
+  TrendingUp,
+  Code as CodeIcon,
+  Globe,
+  Copy,
+  Check,
+  LayoutGrid,
+  Link2,
+  Plus,
+  Home,
+} from "lucide-react";
+import { LineChart, Line, BarChart, Bar, ResponsiveContainer } from "recharts";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { createShortUrl } from "../api/shortUrl.api";
+import { getAllUserUrls } from "../api/user.api";
+import { API_URL } from "../utils/axiosInstance";
 
 const StatCard = ({ title, value, icon: Icon, chart: ChartComponent, color, delay }) => (
   <motion.div
@@ -27,218 +25,582 @@ const StatCard = ({ title, value, icon: Icon, chart: ChartComponent, color, dela
     animate={{ opacity: 1, y: 0 }}
     transition={{ duration: 0.5, delay }}
     className="glass"
-    style={{ padding: '1.25rem', borderRadius: '16px', display: 'flex', flexDirection: 'column', gap: '1rem', position: 'relative', overflow: 'hidden' }}
+    style={{
+      padding: "1.25rem",
+      borderRadius: "16px",
+      display: "flex",
+      flexDirection: "column",
+      gap: "1rem",
+      position: "relative",
+      overflow: "hidden",
+    }}
   >
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-      <span style={{ fontSize: '0.75rem', fontWeight: 800, letterSpacing: '1px', color: 'var(--text-secondary)' }}>{title}</span>
+    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+      <span
+        style={{
+          fontSize: "0.75rem",
+          fontWeight: 800,
+          letterSpacing: "1px",
+          color: "var(--text-secondary)",
+        }}
+      >
+        {title}
+      </span>
       <Icon size={16} color={color} />
     </div>
-    <div style={{ fontSize: '2rem', fontWeight: 800 }}>{value}</div>
+    <div style={{ fontSize: "2rem", fontWeight: 800 }}>{value}</div>
     {ChartComponent && (
-      <div style={{ height: '40px', width: '100%', marginTop: 'auto' }}>
-        {ChartComponent}
-      </div>
+      <div style={{ height: "45px", width: "100%", marginTop: "auto" }}>{ChartComponent}</div>
     )}
   </motion.div>
 );
 
-const RecentActivityItem = ({ code, url, clicks }) => (
-  <div className="glass" style={{ padding: '1rem', borderRadius: '12px', display: 'flex', alignItems: 'center', gap: '1rem' }}>
-    <div style={{ width: '40px', height: '40px', borderRadius: '8px', background: 'rgba(0,240,255,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-      <Zap size={20} color="var(--accent-cyan)" />
-    </div>
-    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-      <span style={{ fontWeight: 700, color: 'var(--accent-cyan)', fontSize: '0.95rem' }}>kinetic.io/{code}</span>
-      <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '200px' }}>{url}</span>
-    </div>
-    <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
-        <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', fontWeight: 700 }}>CLICKS</span>
-        <span style={{ fontWeight: 800 }}>{clicks}</span>
-      </div>
-      <div style={{ display: 'flex', gap: '0.5rem' }}>
-        <button style={{ background: 'rgba(255,255,255,0.05)', border: 'none', padding: '0.5rem', borderRadius: '8px', cursor: 'pointer', color: 'var(--text-secondary)' }}>
-          <Copy size={14} />
-        </button>
-        <button style={{ background: 'rgba(255,255,255,0.05)', border: 'none', padding: '0.5rem', borderRadius: '8px', cursor: 'pointer', color: 'var(--text-secondary)' }}>
-          <BarChart2 size={14} />
-        </button>
-      </div>
-    </div>
-  </div>
-);
+const RecentActivityItem = ({ item, onCopy, copiedId }) => {
+  const fullShort = `${API_URL}/${item.shortUrl}`;
+  const isCopied = copiedId === item.id;
 
-const BottomNav = () => (
-  <div style={{ position: 'fixed', bottom: 0, left: 0, right: 0, background: 'rgba(15, 17, 26, 0.9)', backdropFilter: 'blur(10px)', borderTop: '1px solid rgba(255,255,255,0.05)', padding: '0.5rem 1rem 1.5rem', display: 'flex', justifyContent: 'center', zIndex: 50 }}>
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', maxWidth: '400px', position: 'relative' }}>
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.25rem', color: 'var(--accent-purple)' }}>
-        <LayoutGrid size={20} />
-        <span style={{ fontSize: '0.6rem', fontWeight: 800 }}>DASH</span>
+  return (
+    <div
+      className="glass"
+      style={{
+        padding: "1rem",
+        borderRadius: "12px",
+        display: "flex",
+        alignItems: "center",
+        gap: "1rem",
+      }}
+    >
+      <div
+        style={{
+          width: "40px",
+          height: "40px",
+          borderRadius: "8px",
+          background: "rgba(0,240,255,0.1)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          flexShrink: 0,
+        }}
+      >
+        <Zap size={20} color="var(--accent-cyan)" />
       </div>
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.25rem', color: 'var(--text-secondary)' }}>
-        <Clock size={20} />
-        <span style={{ fontSize: '0.6rem', fontWeight: 800 }}>HISTORY</span>
+      <div
+        style={{
+          flex: 1,
+          minWidth: 0,
+          display: "flex",
+          flexDirection: "column",
+          gap: "0.25rem",
+        }}
+      >
+        <a
+          href={fullShort}
+          target="_blank"
+          rel="noopener noreferrer"
+          style={{
+            fontWeight: 700,
+            color: "var(--accent-cyan)",
+            fontSize: "0.95rem",
+            textDecoration: "none",
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap",
+          }}
+        >
+          /{item.shortUrl}
+        </a>
+        <span
+          style={{
+            fontSize: "0.75rem",
+            color: "var(--text-secondary)",
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap",
+          }}
+        >
+          {item.fullUrl}
+        </span>
       </div>
-      
-      <div style={{ transform: 'translateY(-20px)', background: 'var(--accent-purple)', padding: '1rem', borderRadius: '16px', color: 'white', boxShadow: '0 8px 24px rgba(157,78,221,0.4)', cursor: 'pointer' }}>
-        <Plus size={24} />
-      </div>
-
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.25rem', color: 'var(--text-secondary)' }}>
-        <TrendingUp size={20} />
-        <span style={{ fontSize: '0.6rem', fontWeight: 800 }}>STATS</span>
-      </div>
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.25rem', color: 'var(--text-secondary)' }}>
-        <Settings size={20} />
-        <span style={{ fontSize: '0.6rem', fontWeight: 800 }}>TOOLS</span>
+      <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexShrink: 0 }}>
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end" }}>
+          <span style={{ fontSize: "0.7rem", color: "var(--text-secondary)", fontWeight: 700 }}>
+            CLICKS
+          </span>
+          <span style={{ fontWeight: 800 }}>{item.clicks}</span>
+        </div>
+        <button
+          type="button"
+          onClick={() => onCopy(fullShort, item.id)}
+          title="Copy short link"
+          style={{
+            background: isCopied ? "rgba(0, 240, 255, 0.2)" : "rgba(255,255,255,0.05)",
+            border: "none",
+            padding: "0.5rem",
+            borderRadius: "8px",
+            cursor: "pointer",
+            color: isCopied ? "var(--accent-cyan)" : "var(--text-secondary)",
+          }}
+        >
+          {isCopied ? <Check size={14} /> : <Copy size={14} />}
+        </button>
       </div>
     </div>
-  </div>
-);
+  );
+};
+
+export const BottomNav = ({ active = "dashboard", onFocusInput }) => {
+  const navigate = useNavigate();
+
+  return (
+    <div
+      style={{
+        position: "fixed",
+        bottom: 0,
+        left: 0,
+        right: 0,
+        background: "rgba(15, 17, 26, 0.9)",
+        backdropFilter: "blur(10px)",
+        borderTop: "1px solid rgba(255,255,255,0.05)",
+        padding: "0.6rem 1rem 1.1rem",
+        display: "flex",
+        justifyContent: "center",
+        zIndex: 50,
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          width: "100%",
+          maxWidth: "400px",
+          position: "relative",
+        }}
+      >
+        <Link
+          to="/dashboard"
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: "0.25rem",
+            color: active === "dashboard" ? "var(--accent-purple)" : "var(--text-secondary)",
+            textDecoration: "none",
+          }}
+        >
+          <LayoutGrid size={20} />
+          <span style={{ fontSize: "0.6rem", fontWeight: 800 }}>DASH</span>
+        </Link>
+
+        <button
+          type="button"
+          onClick={onFocusInput || (() => navigate({ to: "/dashboard" }))}
+          title="Create new short URL"
+          style={{
+            transform: "translateY(-16px)",
+            background: "var(--accent-purple)",
+            padding: "0.9rem",
+            borderRadius: "16px",
+            color: "white",
+            boxShadow: "0 8px 24px rgba(157,78,221,0.4)",
+            cursor: "pointer",
+            border: "none",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <Plus size={22} />
+        </button>
+
+        <Link
+          to="/links"
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: "0.25rem",
+            color: active === "links" ? "var(--accent-purple)" : "var(--text-secondary)",
+            textDecoration: "none",
+          }}
+        >
+          <Link2 size={20} />
+          <span style={{ fontSize: "0.6rem", fontWeight: 800 }}>LINKS</span>
+        </Link>
+
+        <Link
+          to="/"
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: "0.25rem",
+            color: "var(--text-secondary)",
+            textDecoration: "none",
+          }}
+        >
+          <Home size={20} />
+          <span style={{ fontSize: "0.6rem", fontWeight: 800 }}>HOME</span>
+        </Link>
+      </div>
+    </div>
+  );
+};
 
 const DashboardPage = () => {
-  const [url, setUrl] = useState('');
-  const [shortUrl, setShortUrl] = useState('');
+  const [url, setUrl] = useState("");
+  const [slug, setSlug] = useState("");
+  const [shortUrl, setShortUrl] = useState("");
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState("");
+  const [copiedId, setCopiedId] = useState(null);
+  const queryClient = useQueryClient();
 
-  const handleShorten = async () => {
-    if (!url) return;
+  const { data } = useQuery({
+    queryKey: ["userUrls"],
+    queryFn: getAllUserUrls,
+    refetchInterval: 30000,
+  });
+
+  const urls = useMemo(() => data?.urls || [], [data]);
+
+  const totalClicks = useMemo(
+    () => urls.reduce((sum, item) => sum + (item.clicks || 0), 0),
+    [urls]
+  );
+
+  const topLink = useMemo(() => {
+    if (urls.length === 0) return "None yet";
+    const sorted = [...urls].sort((a, b) => (b.clicks || 0) - (a.clicks || 0));
+    return `/${sorted[0].shortUrl} (${sorted[0].clicks} clicks)`;
+  }, [urls]);
+
+  const chartSeries = useMemo(() => {
+    if (urls.length === 0) return [{ name: "Empty", clicks: 0 }];
+    return [...urls]
+      .slice(0, 7)
+      .reverse()
+      .map((item) => ({
+        name: item.shortUrl,
+        clicks: item.clicks || 0,
+      }));
+  }, [urls]);
+
+  const handleShorten = async (e) => {
+    e.preventDefault();
+    if (!url.trim()) return;
     setLoading(true);
-    setError('');
-    setShortUrl('');
+    setError("");
+    setShortUrl("");
     try {
-      const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3000";
-      const res = await fetch(`${API_URL}/api/create`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url }),
-        credentials: 'include'
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.message || 'Failed to shorten URL');
-      setShortUrl(data.shortUrl);
+      const result = await createShortUrl(url, slug);
+      setShortUrl(result.shortUrl);
+      setUrl("");
+      setSlug("");
+      queryClient.invalidateQueries({ queryKey: ["userUrls"] });
     } catch (err) {
-      setError(err.message);
+      setError(err.message || "Failed to shorten URL");
     } finally {
       setLoading(false);
     }
   };
 
+  const handleCopy = (value, id) => {
+    navigator.clipboard.writeText(value);
+    setCopiedId(id);
+    setTimeout(() => setCopiedId(null), 2000);
+  };
+
   return (
-    <div style={{ minHeight: '100vh', padding: '2rem 1rem 8rem', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-      <div style={{ width: '100%', maxWidth: '480px', display: 'flex', flexDirection: 'column', gap: '2rem' }}>
-        
+    <div
+      style={{
+        minHeight: "100vh",
+        padding: "2rem 1rem 8rem",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+      }}
+    >
+      <div
+        style={{
+          width: "100%",
+          maxWidth: "520px",
+          display: "flex",
+          flexDirection: "column",
+          gap: "2rem",
+        }}
+      >
         {/* Header */}
         <div>
-          <h1 style={{ fontSize: '2.5rem', fontWeight: 800, margin: 0, letterSpacing: '-1px' }}>
-            Compress your <span style={{ color: 'var(--accent-purple)' }}>reach.</span>
+          <h1 style={{ fontSize: "2.5rem", fontWeight: 800, margin: 0, letterSpacing: "-1px" }}>
+            Compress your <span style={{ color: "var(--accent-purple)" }}>reach.</span>
           </h1>
         </div>
 
         {/* Shortener Input */}
-        <div style={{ background: 'rgba(0,0,0,0.4)', padding: '0.5rem', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.05)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', padding: '0.5rem 1rem', gap: '0.5rem' }}>
+        <form
+          onSubmit={handleShorten}
+          style={{
+            background: "rgba(0,0,0,0.4)",
+            padding: "0.75rem",
+            borderRadius: "12px",
+            border: "1px solid rgba(255,255,255,0.05)",
+            display: "flex",
+            flexDirection: "column",
+            gap: "0.6rem",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", padding: "0.4rem 0.75rem", gap: "0.5rem" }}>
             <CodeIcon size={18} color="var(--text-secondary)" />
-            <input 
-              type="url" 
-              placeholder="Paste your long URL here..." 
+            <input
+              id="dashboard-url-input"
+              type="url"
+              placeholder="Paste your long URL here..."
               value={url}
-              onChange={e => setUrl(e.target.value)}
+              onChange={(e) => setUrl(e.target.value)}
+              required
               className="input-glow"
-              style={{ flex: 1, background: 'transparent', border: 'none', color: 'white', outline: 'none' }}
+              style={{
+                flex: 1,
+                background: "transparent",
+                border: "none",
+                color: "white",
+                outline: "none",
+              }}
             />
           </div>
-          <button 
-            onClick={handleShorten}
+
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              padding: "0.4rem 0.75rem",
+              gap: "0.5rem",
+              borderTop: "1px solid rgba(255,255,255,0.05)",
+            }}
+          >
+            <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)", fontWeight: 700 }}>
+              /
+            </span>
+            <input
+              type="text"
+              placeholder="Custom slug (optional)"
+              value={slug}
+              onChange={(e) => setSlug(e.target.value)}
+              className="input-glow"
+              style={{
+                flex: 1,
+                background: "transparent",
+                border: "none",
+                color: "white",
+                outline: "none",
+                fontSize: "0.9rem",
+              }}
+            />
+          </div>
+
+          <button
+            type="submit"
             disabled={loading}
-            style={{ width: '100%', padding: '1rem', background: 'var(--accent-purple)', color: 'white', border: 'none', borderRadius: '8px', fontWeight: 800, display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '0.5rem', marginTop: '0.5rem', cursor: loading ? 'not-allowed' : 'pointer', opacity: loading ? 0.7 : 1 }}>
-            {loading ? 'SHORTENING...' : 'SHORTEN'} <Zap size={16} />
+            style={{
+              width: "100%",
+              padding: "1rem",
+              background: "var(--accent-purple)",
+              color: "white",
+              border: "none",
+              borderRadius: "8px",
+              fontWeight: 800,
+              display: "flex",
+              justifyContent: "center",
+              alignItems: "center",
+              gap: "0.5rem",
+              cursor: loading ? "not-allowed" : "pointer",
+              opacity: loading ? 0.7 : 1,
+            }}
+          >
+            {loading ? "SHORTENING..." : "SHORTEN"} <Zap size={16} />
           </button>
-          
+
           {error && (
-            <div style={{ marginTop: '1rem', color: '#ff4d4d', fontSize: '0.85rem', textAlign: 'center', background: 'rgba(255, 0, 0, 0.1)', padding: '0.75rem', borderRadius: '8px' }}>
+            <div
+              style={{
+                marginTop: "0.4rem",
+                color: "#ff4d4d",
+                fontSize: "0.85rem",
+                textAlign: "center",
+                background: "rgba(255, 0, 0, 0.1)",
+                padding: "0.75rem",
+                borderRadius: "8px",
+              }}
+            >
               {error}
             </div>
           )}
-          
+
           {shortUrl && (
-            <div style={{ marginTop: '1rem', background: 'rgba(0, 240, 255, 0.1)', border: '1px solid rgba(0, 240, 255, 0.2)', padding: '1rem', borderRadius: '8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                <span style={{ fontSize: '0.7rem', color: 'var(--accent-cyan)', fontWeight: 800 }}>YOUR SHORT URL</span>
-                <a href={shortUrl} target="_blank" rel="noopener noreferrer" style={{ color: 'white', fontWeight: 700, textDecoration: 'none', fontSize: '1.1rem' }}>
+            <div
+              style={{
+                marginTop: "0.4rem",
+                background: "rgba(0, 240, 255, 0.1)",
+                border: "1px solid rgba(0, 240, 255, 0.2)",
+                padding: "1rem",
+                borderRadius: "8px",
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: "0.75rem",
+              }}
+            >
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem", minWidth: 0 }}>
+                <span style={{ fontSize: "0.7rem", color: "var(--accent-cyan)", fontWeight: 800 }}>
+                  YOUR SHORT URL
+                </span>
+                <a
+                  href={shortUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{
+                    color: "white",
+                    fontWeight: 700,
+                    textDecoration: "none",
+                    fontSize: "1.05rem",
+                    wordBreak: "break-all",
+                  }}
+                >
                   {shortUrl}
                 </a>
               </div>
-              <button 
-                onClick={() => navigator.clipboard.writeText(shortUrl)}
-                style={{ background: 'rgba(255,255,255,0.1)', border: 'none', padding: '0.5rem', borderRadius: '8px', cursor: 'pointer', color: 'white' }}>
-                <Copy size={16} />
+              <button
+                type="button"
+                onClick={() => handleCopy(shortUrl, "created")}
+                style={{
+                  background: "rgba(255,255,255,0.1)",
+                  border: "none",
+                  padding: "0.5rem",
+                  borderRadius: "8px",
+                  cursor: "pointer",
+                  color: copiedId === "created" ? "var(--accent-cyan)" : "white",
+                  flexShrink: 0,
+                }}
+              >
+                {copiedId === "created" ? <Check size={16} /> : <Copy size={16} />}
               </button>
             </div>
           )}
-        </div>
+        </form>
 
         {/* Stats Grid */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-          <StatCard 
-            title="TOTAL CLICKS" 
-            value="12.4k" 
-            icon={TrendingUp} 
+        <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+          <StatCard
+            title="TOTAL CLICKS"
+            value={totalClicks.toLocaleString()}
+            icon={TrendingUp}
             color="var(--accent-cyan)"
             delay={0.1}
             chart={
               <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={dataClicks}>
-                  <Line type="monotone" dataKey="clicks" stroke="var(--accent-cyan)" strokeWidth={3} dot={false} />
+                <LineChart data={chartSeries}>
+                  <Line
+                    type="monotone"
+                    dataKey="clicks"
+                    stroke="var(--accent-cyan)"
+                    strokeWidth={3}
+                    dot={false}
+                  />
                 </LineChart>
               </ResponsiveContainer>
             }
           />
-          <StatCard 
-            title="ACTIVE LINKS" 
-            value="842" 
-            icon={CodeIcon} 
+          <StatCard
+            title="ACTIVE LINKS"
+            value={urls.length}
+            icon={CodeIcon}
             color="var(--accent-cyan)"
             delay={0.2}
             chart={
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={dataLinks}>
-                  <Bar dataKey="value" fill="var(--accent-purple)" radius={[4, 4, 0, 0]} />
+                <BarChart data={chartSeries}>
+                  <Bar dataKey="clicks" fill="var(--accent-purple)" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             }
           />
-          <StatCard 
-            title="GLOBAL REACH" 
-            value={
-              <span style={{ fontSize: '1.2rem' }}>Top Origin: London</span>
-            } 
-            icon={Globe} 
-            color="transparent"
+          <StatCard
+            title="TOP PERFORMING LINK"
+            value={<span style={{ fontSize: "1.15rem" }}>{topLink}</span>}
+            icon={Globe}
+            color="var(--accent-cyan)"
             delay={0.3}
           />
         </div>
 
         {/* Recent Activity */}
-        <div style={{ paddingBottom: '2rem' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <div style={{ width: '4px', height: '24px', background: 'var(--accent-purple)', borderRadius: '2px' }}></div>
-              <h2 style={{ fontSize: '1.2rem', fontWeight: 800, margin: 0 }}>Recent Activity</h2>
+        <div style={{ paddingBottom: "2rem" }}>
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              marginBottom: "1rem",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+              <div
+                style={{
+                  width: "4px",
+                  height: "24px",
+                  background: "var(--accent-purple)",
+                  borderRadius: "2px",
+                }}
+              ></div>
+              <h2 style={{ fontSize: "1.2rem", fontWeight: 800, margin: 0 }}>Recent Activity</h2>
             </div>
-            <span style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--accent-purple)', letterSpacing: '1px', cursor: 'pointer' }}>VIEW ALL</span>
+            <Link
+              to="/links"
+              style={{
+                fontSize: "0.75rem",
+                fontWeight: 800,
+                color: "var(--accent-purple)",
+                letterSpacing: "1px",
+                textDecoration: "none",
+              }}
+            >
+              VIEW ALL
+            </Link>
           </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            <RecentActivityItem code="px7r" url="https://marketing.agency/cam..." clicks="1,248" />
-            <RecentActivityItem code="z99v" url="https://github.com/kinetic-ethe..." clicks="312" />
-            <RecentActivityItem code="l00w" url="https://dribbble.com/shots/23..." clicks="56" />
-          </div>
-        </div>
 
+          {urls.length === 0 ? (
+            <div
+              className="glass"
+              style={{
+                padding: "1.5rem",
+                borderRadius: "12px",
+                textAlign: "center",
+                color: "var(--text-secondary)",
+                fontSize: "0.9rem",
+              }}
+            >
+              No shortened links yet. Create your first one above!
+            </div>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+              {urls.slice(0, 5).map((item) => (
+                <RecentActivityItem
+                  key={item.id}
+                  item={item}
+                  onCopy={handleCopy}
+                  copiedId={copiedId}
+                />
+              ))}
+            </div>
+          )}
+        </div>
       </div>
-      
-      <BottomNav />
+
+      <BottomNav
+        active="dashboard"
+        onFocusInput={() => document.getElementById("dashboard-url-input")?.focus()}
+      />
     </div>
   );
 };

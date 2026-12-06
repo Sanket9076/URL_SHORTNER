@@ -1,166 +1,472 @@
-import React, { useState } from 'react';
-import { motion } from 'framer-motion';
-import { Search, Filter, Plus, QrCode, Trash2, ArrowRight, TrendingUp, TrendingDown, ChevronLeft, ChevronRight } from 'lucide-react';
-import { BarChart, Bar, ResponsiveContainer, Cell } from 'recharts';
+import React, { useMemo, useState } from "react";
+import { motion } from "framer-motion";
+import {
+  Search,
+  Filter,
+  Plus,
+  Trash2,
+  Copy,
+  Check,
+  ExternalLink,
+  ChevronLeft,
+  ChevronRight,
+} from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { getAllUserUrls } from "../api/user.api";
+import { deleteShortUrl } from "../api/shortUrl.api";
+import { API_URL } from "../utils/axiosInstance";
+import { BottomNav } from "./DashboardPage";
 
-const mockLinks = [
-  {
-    id: 1,
-    code: 'px7r2',
-    url: 'https://medium.com/engineering/the-futur...',
-    date: 'OCT 12',
-    trend: '+12%',
-    isUp: true,
-    clicks: '1,284',
-    data: [
-      { v: 10 }, { v: 12 }, { v: 8 }, { v: 15 }, { v: 11 }, { v: 18 }, { v: 10 }
-    ]
-  },
-  {
-    id: 2,
-    code: 'v9z0k',
-    url: 'https://github.com/kinetic-ether/core-api-...',
-    date: 'OCT 08',
-    trend: 'STABLE',
-    isUp: null,
-    clicks: '452',
-    data: [
-      { v: 5 }, { v: 5 }, { v: 5 }, { v: 6 }, { v: 6 }, { v: 7 }, { v: 6 }
-    ]
-  },
-  {
-    id: 3,
-    code: 'beta_test',
-    url: 'https://staging.app.kinetic-ether.com/onb...',
-    date: 'SEP 30',
-    trend: '-4%',
-    isUp: false,
-    clicks: '3,910',
-    data: [
-      { v: 25 }, { v: 22 }, { v: 20 }, { v: 18 }, { v: 15 }, { v: 12 }, { v: 10 }
-    ]
-  }
-];
+const formatDate = (dateString) => {
+  if (!dateString) return "RECENT";
+  const date = new Date(dateString);
+  if (Number.isNaN(date.getTime())) return "RECENT";
+  return date
+    .toLocaleDateString("en-US", {
+      month: "short",
+      day: "2-digit",
+      year: "numeric",
+    })
+    .toUpperCase();
+};
 
-const LinkCard = ({ it, delay }) => (
-  <motion.div
-    initial={{ opacity: 0, y: 20 }}
-    animate={{ opacity: 1, y: 0 }}
-    transition={{ duration: 0.4, delay }}
-    className="glass"
-    style={{ padding: '1.5rem', borderRadius: '12px', display: 'flex', flexDirection: 'column', gap: '1rem', backgroundColor: 'rgba(22, 24, 35, 0.9)' }}
-  >
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <span style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--accent-cyan)' }}>kinetic.io/{it.code}</span>
-          <div style={{ background: 'rgba(255,255,255,0.1)', padding: '2px', borderRadius: '4px' }}>
-            <Filter size={12} color="var(--text-secondary)" />
-          </div>
-        </div>
-        <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{it.url}</span>
-      </div>
-    </div>
-
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.7rem', fontWeight: 800, letterSpacing: '1px' }}>
-      <span style={{ color: 'var(--text-secondary)' }}>CREATED {it.date}</span>
-      <span style={{ display: 'flex', alignItems: 'center', gap: '0.25rem', color: it.isUp === true ? '#00f0ff' : it.isUp === false ? '#ff4d4d' : 'var(--text-secondary)' }}>
-        {it.isUp === true && <TrendingUp size={12} />}
-        {it.isUp === false && <TrendingDown size={12} />}
-        {it.isUp === null && <ArrowRight size={12} />}
-        {it.trend} {it.isUp !== null && 'THIS WEEK'}
-      </span>
-    </div>
-
-    <div style={{ height: '50px', width: '100%', margin: '1rem 0' }}>
-      <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={it.data}>
-          <Bar dataKey="v" radius={[2, 2, 0, 0]}>
-            {it.data.map((entry, index) => (
-              <Cell key={`cell-${index}`} fill={index === 5 ? 'var(--accent-cyan)' : 'rgba(0, 240, 255, 0.3)'} />
-            ))}
-          </Bar>
-        </BarChart>
-      </ResponsiveContainer>
-    </div>
-
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end' }}>
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.5rem' }}>
-        <span style={{ fontSize: '1.8rem', fontWeight: 800, color: 'white' }}>{it.clicks}</span>
-        <span style={{ fontSize: '0.6rem', fontWeight: 800, letterSpacing: '1px', color: 'var(--text-secondary)' }}>TOTAL CLICKS</span>
-      </div>
-      <div style={{ display: 'flex', gap: '0.5rem' }}>
-        <button style={{ background: 'rgba(255,255,255,0.05)', border: 'none', padding: '0.75rem', borderRadius: '8px', cursor: 'pointer', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <QrCode size={16} />
-        </button>
-        <button style={{ background: 'rgba(255,255,255,0.05)', border: 'none', padding: '0.75rem', borderRadius: '8px', cursor: 'pointer', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <Trash2 size={16} />
-        </button>
-      </div>
-    </div>
-  </motion.div>
-);
-
-const LinksPage = () => {
-  const [search, setSearch] = useState('');
+const LinkCard = ({ item, delay, onCopy, onDelete, copiedId, deletingId }) => {
+  const fullShortUrl = `${API_URL}/${item.shortUrl}`;
+  const isCopied = copiedId === item.id;
+  const isDeleting = deletingId === item.id;
 
   return (
-    <div style={{ minHeight: '100vh', padding: '2rem 1rem 8rem', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-      <div style={{ width: '100%', maxWidth: '480px', display: 'flex', flexDirection: 'column', gap: '2rem' }}>
-        
+    <motion.div
+      initial={{ opacity: 0, y: 20 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.35, delay }}
+      className="glass"
+      style={{
+        padding: "1.5rem",
+        borderRadius: "12px",
+        display: "flex",
+        flexDirection: "column",
+        gap: "1rem",
+        backgroundColor: "rgba(22, 24, 35, 0.9)",
+      }}
+    >
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem", minWidth: 0, flex: 1 }}>
+          <a
+            href={fullShortUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{
+              fontSize: "1.15rem",
+              fontWeight: 800,
+              color: "var(--accent-cyan)",
+              textDecoration: "none",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "0.4rem",
+              wordBreak: "break-all",
+            }}
+          >
+            <span>/{item.shortUrl}</span>
+            <ExternalLink size={14} />
+          </a>
+          <span
+            style={{
+              fontSize: "0.8rem",
+              color: "var(--text-secondary)",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {item.fullUrl}
+          </span>
+        </div>
+      </div>
+
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          fontSize: "0.7rem",
+          fontWeight: 800,
+          letterSpacing: "1px",
+        }}
+      >
+        <span style={{ color: "var(--text-secondary)" }}>CREATED {formatDate(item.createdAt)}</span>
+      </div>
+
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end" }}>
+        <div style={{ display: "flex", alignItems: "baseline", gap: "0.5rem" }}>
+          <span style={{ fontSize: "1.8rem", fontWeight: 800, color: "white" }}>
+            {item.clicks ?? 0}
+          </span>
+          <span
+            style={{
+              fontSize: "0.6rem",
+              fontWeight: 800,
+              letterSpacing: "1px",
+              color: "var(--text-secondary)",
+            }}
+          >
+            TOTAL CLICKS
+          </span>
+        </div>
+        <div style={{ display: "flex", gap: "0.5rem" }}>
+          <button
+            type="button"
+            onClick={() => onCopy(fullShortUrl, item.id)}
+            title="Copy short link"
+            style={{
+              background: isCopied ? "rgba(0, 240, 255, 0.2)" : "rgba(255,255,255,0.05)",
+              border: "none",
+              padding: "0.75rem",
+              borderRadius: "8px",
+              cursor: "pointer",
+              color: isCopied ? "var(--accent-cyan)" : "var(--text-secondary)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            {isCopied ? <Check size={16} /> : <Copy size={16} />}
+          </button>
+          <button
+            type="button"
+            onClick={() => onDelete(item.id)}
+            disabled={isDeleting}
+            title="Delete link"
+            style={{
+              background: "rgba(255,77,77,0.08)",
+              border: "none",
+              padding: "0.75rem",
+              borderRadius: "8px",
+              cursor: isDeleting ? "not-allowed" : "pointer",
+              color: "#ff6b6b",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              opacity: isDeleting ? 0.5 : 1,
+            }}
+          >
+            <Trash2 size={16} />
+          </button>
+        </div>
+      </div>
+    </motion.div>
+  );
+};
+
+const PAGE_SIZE = 6;
+
+const LinksPage = () => {
+  const [search, setSearch] = useState("");
+  const [sortByClicks, setSortByClicks] = useState(false);
+  const [page, setPage] = useState(1);
+  const [copiedId, setCopiedId] = useState(null);
+  const [deletingId, setDeletingId] = useState(null);
+  const [actionError, setActionError] = useState("");
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+
+  const { data, isLoading, isError, error } = useQuery({
+    queryKey: ["userUrls"],
+    queryFn: getAllUserUrls,
+    refetchInterval: 30000,
+  });
+
+  const filteredLinks = useMemo(() => {
+    const raw = data?.urls || [];
+    const term = search.trim().toLowerCase();
+    const matched = term
+      ? raw.filter(
+          (item) =>
+            item.shortUrl?.toLowerCase().includes(term) ||
+            item.fullUrl?.toLowerCase().includes(term)
+        )
+      : raw;
+
+    if (sortByClicks) {
+      return [...matched].sort((a, b) => (b.clicks || 0) - (a.clicks || 0));
+    }
+    return matched;
+  }, [data, search, sortByClicks]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredLinks.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const pagedLinks = filteredLinks.slice(
+    (currentPage - 1) * PAGE_SIZE,
+    currentPage * PAGE_SIZE
+  );
+
+  const handleCopy = (url, id) => {
+    navigator.clipboard.writeText(url);
+    setCopiedId(id);
+    setTimeout(() => setCopiedId(null), 2000);
+  };
+
+  const handleDelete = async (id) => {
+    setDeletingId(id);
+    setActionError("");
+    try {
+      await deleteShortUrl(id);
+      queryClient.invalidateQueries({ queryKey: ["userUrls"] });
+    } catch (err) {
+      setActionError(err.message || "Failed to delete URL");
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  return (
+    <div
+      style={{
+        minHeight: "100vh",
+        padding: "2rem 1rem 8rem",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+      }}
+    >
+      <div
+        style={{
+          width: "100%",
+          maxWidth: "520px",
+          display: "flex",
+          flexDirection: "column",
+          gap: "2rem",
+        }}
+      >
         {/* Header */}
         <div>
-          <h1 style={{ fontSize: '2.5rem', fontWeight: 800, margin: '0 0 0.5rem 0', letterSpacing: '-1px' }}>
-            Link <br /><span style={{ color: 'var(--accent-purple)' }}>Ecosystem</span>
+          <h1
+            style={{
+              fontSize: "2.5rem",
+              fontWeight: 800,
+              margin: "0 0 0.5rem 0",
+              letterSpacing: "-1px",
+            }}
+          >
+            Link <br />
+            <span style={{ color: "var(--accent-purple)" }}>Ecosystem</span>
           </h1>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.5 }}>
-            Manage your high-velocity data conduits and track real-time click kinetics.
+          <p style={{ color: "var(--text-secondary)", fontSize: "0.9rem", lineHeight: 1.5 }}>
+            Manage your shortened links and monitor real-time click performance.
           </p>
         </div>
 
         {/* Toolbar */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center', background: 'rgba(0,0,0,0.4)', borderRadius: '8px', padding: '0.75rem 1rem', border: '1px solid rgba(255,255,255,0.05)' }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              background: "rgba(0,0,0,0.4)",
+              borderRadius: "8px",
+              padding: "0.75rem 1rem",
+              border: "1px solid rgba(255,255,255,0.05)",
+            }}
+          >
             <Search size={18} color="var(--text-secondary)" />
-            <input 
-              type="text" 
-              placeholder="Search conduits by keyword or URL..." 
+            <input
+              type="text"
+              placeholder="Search by slug or destination URL..."
               value={search}
-              onChange={e => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
               className="input-glow"
-              style={{ flex: 1, background: 'transparent', border: 'none', color: 'white', outline: 'none', marginLeft: '0.5rem', fontSize: '0.9rem' }}
+              style={{
+                flex: 1,
+                background: "transparent",
+                border: "none",
+                color: "white",
+                outline: "none",
+                marginLeft: "0.5rem",
+                fontSize: "0.9rem",
+              }}
             />
           </div>
-          <div style={{ display: 'flex', gap: '1rem' }}>
-            <button style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', background: 'rgba(255,255,255,0.05)', color: 'white', padding: '0.75rem', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.05)', fontWeight: 700, fontSize: '0.8rem' }}>
-              <Filter size={14} /> SORT
+          <div style={{ display: "flex", gap: "1rem" }}>
+            <button
+              type="button"
+              onClick={() => setSortByClicks((prev) => !prev)}
+              style={{
+                flex: 1,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: "0.5rem",
+                background: sortByClicks ? "rgba(0,240,255,0.15)" : "rgba(255,255,255,0.05)",
+                color: sortByClicks ? "var(--accent-cyan)" : "white",
+                padding: "0.75rem",
+                borderRadius: "8px",
+                border: "1px solid rgba(255,255,255,0.08)",
+                fontWeight: 700,
+                fontSize: "0.8rem",
+                cursor: "pointer",
+              }}
+            >
+              <Filter size={14} /> {sortByClicks ? "SORT: CLICKS" : "SORT: NEWEST"}
             </button>
-            <button style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', background: 'var(--accent-purple)', color: 'white', padding: '0.75rem', borderRadius: '8px', border: 'none', fontWeight: 700, fontSize: '0.8rem' }}>
+            <button
+              type="button"
+              onClick={() => navigate({ to: "/dashboard" })}
+              style={{
+                flex: 1,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: "0.5rem",
+                background: "var(--accent-purple)",
+                color: "white",
+                padding: "0.75rem",
+                borderRadius: "8px",
+                border: "none",
+                fontWeight: 700,
+                fontSize: "0.8rem",
+                cursor: "pointer",
+              }}
+            >
               <Plus size={14} /> NEW LINK
             </button>
           </div>
         </div>
 
+        {(isError || actionError) && (
+          <div
+            style={{
+              color: "#ff4d4d",
+              fontSize: "0.85rem",
+              background: "rgba(255,0,0,0.1)",
+              padding: "0.75rem",
+              borderRadius: "8px",
+              textAlign: "center",
+            }}
+          >
+            {actionError || error?.message || "Failed to load links"}
+          </div>
+        )}
+
         {/* List */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-          {mockLinks.map((link, i) => (
-            <LinkCard key={link.id} it={link} delay={i * 0.1} />
-          ))}
-        </div>
+        {isLoading ? (
+          <div style={{ textAlign: "center", color: "var(--text-secondary)", padding: "2rem" }}>
+            Loading your links...
+          </div>
+        ) : pagedLinks.length === 0 ? (
+          <div
+            className="glass"
+            style={{
+              padding: "2rem",
+              borderRadius: "12px",
+              textAlign: "center",
+              color: "var(--text-secondary)",
+            }}
+          >
+            {search ? "No links match your search." : "No links yet. Create one from the Dashboard!"}
+          </div>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
+            {pagedLinks.map((item, i) => (
+              <LinkCard
+                key={item.id}
+                item={item}
+                delay={i * 0.05}
+                onCopy={handleCopy}
+                onDelete={handleDelete}
+                copiedId={copiedId}
+                deletingId={deletingId}
+              />
+            ))}
+          </div>
+        )}
 
         {/* Pagination */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid rgba(255,255,255,0.05)', paddingTop: '1.5rem', marginTop: '1rem' }}>
-          <span style={{ fontSize: '0.65rem', color: 'var(--text-secondary)', fontWeight: 800, letterSpacing: '1px' }}>SHOWING 3 OF <br/> 124 CONDUITS</span>
-          <div style={{ display: 'flex', gap: '0.5rem' }}>
-            <button className="glass" style={{ padding: '0.5rem', width: '32px', height: '32px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: 'none', color: 'var(--text-secondary)' }}><ChevronLeft size={16}/></button>
-            <button className="glass" style={{ padding: '0.5rem', width: '32px', height: '32px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid var(--accent-purple)', color: 'white', fontWeight: 700 }}>1</button>
-            <button className="glass" style={{ padding: '0.5rem', width: '32px', height: '32px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: 'none', color: 'var(--text-secondary)', fontWeight: 700 }}>2</button>
-            <button className="glass" style={{ padding: '0.5rem', width: '32px', height: '32px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: 'none', color: 'var(--text-secondary)', fontWeight: 700 }}>3</button>
-            <button className="glass" style={{ padding: '0.5rem', width: '32px', height: '32px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: 'none', color: 'var(--text-secondary)' }}><ChevronRight size={16}/></button>
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            borderTop: "1px solid rgba(255,255,255,0.05)",
+            paddingTop: "1.5rem",
+            marginTop: "0.5rem",
+          }}
+        >
+          <span
+            style={{
+              fontSize: "0.65rem",
+              color: "var(--text-secondary)",
+              fontWeight: 800,
+              letterSpacing: "1px",
+            }}
+          >
+            SHOWING {pagedLinks.length} OF <br /> {filteredLinks.length} LINKS
+          </span>
+          <div style={{ display: "flex", gap: "0.5rem" }}>
+            <button
+              type="button"
+              disabled={currentPage <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className="glass"
+              style={{
+                padding: "0.5rem",
+                width: "32px",
+                height: "32px",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                border: "none",
+                color: "var(--text-secondary)",
+                cursor: currentPage <= 1 ? "not-allowed" : "pointer",
+                opacity: currentPage <= 1 ? 0.4 : 1,
+              }}
+            >
+              <ChevronLeft size={16} />
+            </button>
+            <span
+              className="glass"
+              style={{
+                padding: "0.5rem 0.75rem",
+                height: "32px",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                border: "1px solid var(--accent-purple)",
+                color: "white",
+                fontWeight: 700,
+                fontSize: "0.8rem",
+              }}
+            >
+              {currentPage} / {totalPages}
+            </span>
+            <button
+              type="button"
+              disabled={currentPage >= totalPages}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              className="glass"
+              style={{
+                padding: "0.5rem",
+                width: "32px",
+                height: "32px",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                border: "none",
+                color: "var(--text-secondary)",
+                cursor: currentPage >= totalPages ? "not-allowed" : "pointer",
+                opacity: currentPage >= totalPages ? 0.4 : 1,
+              }}
+            >
+              <ChevronRight size={16} />
+            </button>
           </div>
         </div>
-
       </div>
+
+      <BottomNav active="links" />
     </div>
   );
 };

@@ -1,0 +1,18 @@
+server:
+  port: ${PORT:8080}
+
+spring:
+  application:
+    name: url-shortener-backend
+  data:
+    mongodb:
+      uri: ${MONGO_URI:mongodb://localhost:27017/url-shortner}
+      auto-index-creation: false
+
+app:
+  base-url: ${APP_URL:http://localhost:8080}
+  frontend-url: ${FRONTEND_URL:}
+  jwt-secret: ${JWT_SECRET:dev-only-change-this-secret-key-at-least-32-bytes-long}
+  jwt-expiration-ms: ${JWT_EXPIRATION_MS:3600000}
+  cookie-secure: ${COOKIE_SECURE:false}
+  cookie-same-site: ${COOKIE_SAME_SITE:Lax}
