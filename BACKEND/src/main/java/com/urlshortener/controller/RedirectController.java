@@ -3,16 +3,21 @@ package com.urlshortener.controller;
 import com.urlshortener.dto.ClickMetadata;
 import com.urlshortener.service.AnalyticsService;
 import com.urlshortener.service.ShortUrlService;
+import com.urlshortener.service.ShortUrlService.RedirectResolution;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Resolves short URL slugs, records anonymized click analytics, and issues HTTP 302 redirects.
+ * Resolves short codes, enforces expiry / click caps / passwords, records analytics,
+ * and issues HTTP 302 redirects.
  */
 @RestController
 public class RedirectController {
@@ -26,36 +31,57 @@ public class RedirectController {
     }
 
     @GetMapping("/{shortCode:[a-zA-Z0-9_-]+}")
-    public ResponseEntity<Void> redirect(
+    public ResponseEntity<?> redirect(@PathVariable String shortCode, HttpServletRequest request) {
+        return toResponse(shortCode, shortUrlService.resolveForRedirect(shortCode), request);
+    }
+
+    @PostMapping(value = "/{shortCode:[a-zA-Z0-9_-]+}/unlock",
+            consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
+    public ResponseEntity<?> unlock(
             @PathVariable String shortCode,
+            @RequestParam(required = false) String password,
             HttpServletRequest request
     ) {
-        String destination = shortUrlService.resolveAndIncrementClicks(shortCode);
-        analyticsService.recordClickEvent(shortCode, extractMetadata(request));
-        return ResponseEntity.status(HttpStatus.FOUND)
-                .header(HttpHeaders.LOCATION, destination)
-                .build();
+        return toResponse(shortCode, shortUrlService.unlockAndResolve(shortCode, password), request);
+    }
+
+    private ResponseEntity<?> toResponse(String shortCode, RedirectResolution result, HttpServletRequest request) {
+        if (result instanceof RedirectResolution.Redirect redirect) {
+            analyticsService.recordClickEvent(shortCode, extractMetadata(request));
+            return ResponseEntity.status(HttpStatus.FOUND)
+                    .header(HttpHeaders.LOCATION, redirect.destinationUrl())
+                    .build();
+        }
+        if (result instanceof RedirectResolution.Expired expired) {
+            return html(HttpStatus.GONE, LinkPages.expired(expired.reason()));
+        }
+        if (result instanceof RedirectResolution.InvalidPassword) {
+            return html(HttpStatus.UNAUTHORIZED, LinkPages.unlock(shortCode, true));
+        }
+        return html(HttpStatus.OK, LinkPages.unlock(shortCode, false));
+    }
+
+    private static ResponseEntity<String> html(HttpStatus status, String body) {
+        return ResponseEntity.status(status).contentType(MediaType.TEXT_HTML).body(body);
     }
 
     private static ClickMetadata extractMetadata(HttpServletRequest request) {
-        String referrer = request.getHeader(HttpHeaders.REFERER);
-        String userAgent = request.getHeader(HttpHeaders.USER_AGENT);
         String country = firstNonBlank(
                 request.getHeader("CF-IPCountry"),
                 request.getHeader("X-Vercel-IP-Country"),
                 request.getHeader("CloudFront-Viewer-Country"),
                 request.getHeader("X-Country-Code")
         );
-        String clientIp = extractClientIp(request);
-        return new ClickMetadata(referrer, country, userAgent, clientIp);
-    }
-
-    private static String extractClientIp(HttpServletRequest request) {
         String forwarded = request.getHeader("X-Forwarded-For");
-        if (forwarded != null && !forwarded.isBlank()) {
-            return forwarded.split(",")[0].trim();
-        }
-        return request.getRemoteAddr();
+        String clientIp = (forwarded != null && !forwarded.isBlank())
+                ? forwarded.split(",")[0].trim()
+                : request.getRemoteAddr();
+        return new ClickMetadata(
+                request.getHeader(HttpHeaders.REFERER),
+                country,
+                request.getHeader(HttpHeaders.USER_AGENT),
+                clientIp
+        );
     }
 
     private static String firstNonBlank(String... values) {

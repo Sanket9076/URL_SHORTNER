@@ -12,8 +12,14 @@ public record ShortUrlResponse(
         String fullUrl,
         String shortUrl,
         long clicks,
-        Instant createdAt
+        Instant createdAt,
+        Instant expiresAt,
+        Long maxClicks,
+        boolean passwordProtected
 ) {
+    public ShortUrlResponse(String id, String fullUrl, String shortUrl, long clicks, Instant createdAt) {
+        this(id, fullUrl, shortUrl, clicks, createdAt, null, null, false);
+    }
 
     public static ShortUrlResponse from(ShortUrl entity) {
         return new ShortUrlResponse(
@@ -21,7 +27,10 @@ public record ShortUrlResponse(
                 entity.getFullUrl(),
                 entity.getShortUrl(),
                 entity.getClicks(),
-                entity.getCreatedAt()
+                entity.getCreatedAt(),
+                entity.getExpiresAt(),
+                entity.getMaxClicks(),
+                entity.getPasswordHash() != null && !entity.getPasswordHash().isBlank()
         );
     }
 }

@@ -9,7 +9,7 @@ import org.springframework.data.mongodb.core.mapping.Field;
 import java.time.Instant;
 
 /**
- * MongoDB document representing a shortened URL mapping and its click counter.
+ * MongoDB document representing a shortened URL mapping, click counter, and access controls.
  */
 @Document(collection = "short_urls")
 public class ShortUrl {
@@ -29,6 +29,15 @@ public class ShortUrl {
     @Field("user_id")
     @Indexed
     private String userId;
+
+    @Field("expires_at")
+    private Instant expiresAt;
+
+    @Field("max_clicks")
+    private Long maxClicks;
+
+    @Field("password_hash")
+    private String passwordHash;
 
     @CreatedDate
     private Instant createdAt;
@@ -83,11 +92,39 @@ public class ShortUrl {
         this.userId = userId;
     }
 
+    public Instant getExpiresAt() {
+        return expiresAt;
+    }
+
+    public void setExpiresAt(Instant expiresAt) {
+        this.expiresAt = expiresAt;
+    }
+
+    public Long getMaxClicks() {
+        return maxClicks;
+    }
+
+    public void setMaxClicks(Long maxClicks) {
+        this.maxClicks = maxClicks;
+    }
+
+    public String getPasswordHash() {
+        return passwordHash;
+    }
+
+    public void setPasswordHash(String passwordHash) {
+        this.passwordHash = passwordHash;
+    }
+
     public Instant getCreatedAt() {
         return createdAt;
     }
 
     public void setCreatedAt(Instant createdAt) {
         this.createdAt = createdAt;
+    }
+
+    public boolean hasRestrictions() {
+        return expiresAt != null || maxClicks != null || (passwordHash != null && !passwordHash.isBlank());
     }
 }

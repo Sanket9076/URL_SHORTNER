@@ -268,6 +268,10 @@ export const BottomNav = ({ active = "dashboard", onFocusInput }) => {
 const DashboardPage = () => {
   const [url, setUrl] = useState("");
   const [slug, setSlug] = useState("");
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [expiresAt, setExpiresAt] = useState("");
+  const [maxClicks, setMaxClicks] = useState("");
+  const [password, setPassword] = useState("");
   const [shortUrl, setShortUrl] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -311,10 +315,17 @@ const DashboardPage = () => {
     setError("");
     setShortUrl("");
     try {
-      const result = await createShortUrl(url, slug);
+      const result = await createShortUrl(url, slug, {
+        expiresAt: expiresAt || undefined,
+        maxClicks: maxClicks || undefined,
+        password: password || undefined,
+      });
       setShortUrl(result.shortUrl);
       setUrl("");
       setSlug("");
+      setExpiresAt("");
+      setMaxClicks("");
+      setPassword("");
       queryClient.invalidateQueries({ queryKey: ["userUrls"] });
     } catch (err) {
       setError(err.message || "Failed to shorten URL");
@@ -417,6 +428,101 @@ const DashboardPage = () => {
             />
           </div>
 
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              padding: "0.25rem 0.75rem",
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => setShowAdvanced((prev) => !prev)}
+              style={{
+                background: "transparent",
+                border: "none",
+                color: "var(--accent-cyan)",
+                fontSize: "0.75rem",
+                fontWeight: 700,
+                cursor: "pointer",
+                padding: 0,
+              }}
+            >
+              {showAdvanced ? "− Hide advanced options" : "+ Expiry, click limit & password"}
+            </button>
+          </div>
+
+          {showAdvanced && (
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))",
+                gap: "0.6rem",
+                padding: "0.5rem 0.75rem",
+                borderTop: "1px solid rgba(255,255,255,0.05)",
+              }}
+            >
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
+                <label style={{ fontSize: "0.65rem", color: "var(--text-secondary)", fontWeight: 700 }}>
+                  EXPIRES AT
+                </label>
+                <input
+                  type="datetime-local"
+                  value={expiresAt}
+                  onChange={(e) => setExpiresAt(e.target.value)}
+                  style={{
+                    background: "rgba(255,255,255,0.05)",
+                    border: "1px solid rgba(255,255,255,0.08)",
+                    borderRadius: "6px",
+                    color: "white",
+                    padding: "0.45rem",
+                    fontSize: "0.75rem",
+                  }}
+                />
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
+                <label style={{ fontSize: "0.65rem", color: "var(--text-secondary)", fontWeight: 700 }}>
+                  MAX CLICKS
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  placeholder="Unlimited"
+                  value={maxClicks}
+                  onChange={(e) => setMaxClicks(e.target.value)}
+                  style={{
+                    background: "rgba(255,255,255,0.05)",
+                    border: "1px solid rgba(255,255,255,0.08)",
+                    borderRadius: "6px",
+                    color: "white",
+                    padding: "0.45rem",
+                    fontSize: "0.75rem",
+                  }}
+                />
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
+                <label style={{ fontSize: "0.65rem", color: "var(--text-secondary)", fontWeight: 700 }}>
+                  PASSWORD
+                </label>
+                <input
+                  type="password"
+                  placeholder="Optional"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  style={{
+                    background: "rgba(255,255,255,0.05)",
+                    border: "1px solid rgba(255,255,255,0.08)",
+                    borderRadius: "6px",
+                    color: "white",
+                    padding: "0.45rem",
+                    fontSize: "0.75rem",
+                  }}
+                />
+              </div>
+            </div>
+          )}
+
           <button
             type="submit"
             disabled={loading}
@@ -488,7 +594,102 @@ const DashboardPage = () => {
                   {shortUrl}
                 </a>
               </div>
-              <button
+              <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              padding: "0.25rem 0.75rem",
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => setShowAdvanced((prev) => !prev)}
+              style={{
+                background: "transparent",
+                border: "none",
+                color: "var(--accent-cyan)",
+                fontSize: "0.75rem",
+                fontWeight: 700,
+                cursor: "pointer",
+                padding: 0,
+              }}
+            >
+              {showAdvanced ? "− Hide advanced options" : "+ Expiry, click limit & password"}
+            </button>
+          </div>
+
+          {showAdvanced && (
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))",
+                gap: "0.6rem",
+                padding: "0.5rem 0.75rem",
+                borderTop: "1px solid rgba(255,255,255,0.05)",
+              }}
+            >
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
+                <label style={{ fontSize: "0.65rem", color: "var(--text-secondary)", fontWeight: 700 }}>
+                  EXPIRES AT
+                </label>
+                <input
+                  type="datetime-local"
+                  value={expiresAt}
+                  onChange={(e) => setExpiresAt(e.target.value)}
+                  style={{
+                    background: "rgba(255,255,255,0.05)",
+                    border: "1px solid rgba(255,255,255,0.08)",
+                    borderRadius: "6px",
+                    color: "white",
+                    padding: "0.45rem",
+                    fontSize: "0.75rem",
+                  }}
+                />
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
+                <label style={{ fontSize: "0.65rem", color: "var(--text-secondary)", fontWeight: 700 }}>
+                  MAX CLICKS
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  placeholder="Unlimited"
+                  value={maxClicks}
+                  onChange={(e) => setMaxClicks(e.target.value)}
+                  style={{
+                    background: "rgba(255,255,255,0.05)",
+                    border: "1px solid rgba(255,255,255,0.08)",
+                    borderRadius: "6px",
+                    color: "white",
+                    padding: "0.45rem",
+                    fontSize: "0.75rem",
+                  }}
+                />
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
+                <label style={{ fontSize: "0.65rem", color: "var(--text-secondary)", fontWeight: 700 }}>
+                  PASSWORD
+                </label>
+                <input
+                  type="password"
+                  placeholder="Optional"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  style={{
+                    background: "rgba(255,255,255,0.05)",
+                    border: "1px solid rgba(255,255,255,0.08)",
+                    borderRadius: "6px",
+                    color: "white",
+                    padding: "0.45rem",
+                    fontSize: "0.75rem",
+                  }}
+                />
+              </div>
+            </div>
+          )}
+
+          <button
                 type="button"
                 onClick={() => handleCopy(shortUrl, "created")}
                 style={{

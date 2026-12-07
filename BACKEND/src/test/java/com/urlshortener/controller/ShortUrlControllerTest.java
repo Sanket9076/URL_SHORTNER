@@ -13,7 +13,9 @@ import com.urlshortener.security.JwtService;
 import com.urlshortener.security.RateLimitFilter;
 import com.urlshortener.security.RateLimitService;
 import com.urlshortener.service.AnalyticsService;
+import com.urlshortener.service.QrCodeService;
 import com.urlshortener.service.ShortUrlService;
+import com.urlshortener.service.ShortUrlService.RedirectResolution;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -28,11 +30,17 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -53,6 +61,9 @@ class ShortUrlControllerTest {
 
     @MockitoBean
     private AnalyticsService analyticsService;
+
+    @MockitoBean
+    private QrCodeService qrCodeService;
 
     @MockitoBean
     private UserRepository userRepository;
@@ -83,7 +94,7 @@ class ShortUrlControllerTest {
 
     @Test
     void createShortUrlAllowsAnonymousRequests() throws Exception {
-        when(shortUrlService.createShortUrl("https://example.com", null, null))
+        when(shortUrlService.createShortUrl(any(), eq(null)))
                 .thenReturn(new CreateShortUrlResponse("http://localhost:8080/Abc1234", "Abc1234", "https://example.com"));
 
         mockMvc.perform(post("/api/create")
@@ -125,10 +136,12 @@ class ShortUrlControllerTest {
 
     @Test
     void redirectReturns302Or404() throws Exception {
-        when(shortUrlService.resolveAndIncrementClicks("abc1234"))
-                .thenReturn("https://example.com");
-        when(shortUrlService.resolveAndIncrementClicks("unknown"))
+        when(shortUrlService.resolveForRedirect("abc1234"))
+                .thenReturn(new RedirectResolution.Redirect("https://example.com"));
+        when(shortUrlService.resolveForRedirect("unknown"))
                 .thenThrow(new ResourceNotFoundException("Short URL not found"));
+        when(shortUrlService.resolveForRedirect("expired1"))
+                .thenReturn(new RedirectResolution.Expired("This link has expired."));
 
         mockMvc.perform(get("/abc1234"))
                 .andExpect(status().isFound())
@@ -137,6 +150,39 @@ class ShortUrlControllerTest {
         mockMvc.perform(get("/unknown"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.message").value("Short URL not found"));
+
+        mockMvc.perform(get("/expired1"))
+                .andExpect(status().isGone())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML));
+    }
+
+    @Test
+    void patchDestinationAndQrEndpointWorkForOwner() throws Exception {
+        User user = new User("Alice", "alice@example.com", "hashed");
+        user.setId("u1");
+        when(userRepository.findById("u1")).thenReturn(Optional.of(user));
+        when(shortUrlService.updateDestinationUrl("id1", "u1", "https://updated.example.com"))
+                .thenReturn(new ShortUrlResponse("id1", "https://updated.example.com", "abc1234", 5L, Instant.now()));
+        when(shortUrlService.getOwnedFullShortUrl("id1", "u1")).thenReturn("http://localhost:8080/abc1234");
+        when(shortUrlService.getOwnedShortCode("id1", "u1")).thenReturn("abc1234");
+        when(qrCodeService.generatePng(anyString(), anyInt())).thenReturn(new byte[]{1, 2, 3});
+
+        String token = jwtService.generateToken("u1");
+
+        mockMvc.perform(patch("/api/urls/id1")
+                        .cookie(new Cookie("accessToken", token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"url":"https://updated.example.com"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.fullUrl").value("https://updated.example.com"));
+
+        mockMvc.perform(get("/api/urls/id1/qr")
+                        .cookie(new Cookie("accessToken", token)))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType(MediaType.IMAGE_PNG))
+                .andExpect(header().string("Content-Disposition", "attachment; filename=\"qr-abc1234.png\""));
     }
 
     @Test

@@ -9,13 +9,23 @@ import {
   Check,
   ExternalLink,
   BarChart2,
+  QrCode,
+  Edit2,
+  Lock,
+  Clock,
+  Download,
+  X,
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { getAllUserUrls } from "../api/user.api";
-import { deleteShortUrl } from "../api/shortUrl.api";
+import {
+  deleteShortUrl,
+  getQrDownloadUrl,
+  updateShortUrlDestination,
+} from "../api/shortUrl.api";
 import { API_URL } from "../utils/axiosInstance";
 import { BottomNav } from "./DashboardPage";
 
@@ -32,7 +42,16 @@ const formatDate = (dateString) => {
     .toUpperCase();
 };
 
-const LinkCard = ({ item, delay, onCopy, onDelete, copiedId, deletingId }) => {
+const LinkCard = ({
+  item,
+  delay,
+  onCopy,
+  onDelete,
+  onOpenQr,
+  onOpenEdit,
+  copiedId,
+  deletingId,
+}) => {
   const fullShortUrl = `${API_URL}/${item.shortUrl}`;
   const isCopied = copiedId === item.id;
   const isDeleting = deletingId === item.id;
@@ -54,24 +73,62 @@ const LinkCard = ({ item, delay, onCopy, onDelete, copiedId, deletingId }) => {
     >
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
         <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem", minWidth: 0, flex: 1 }}>
-          <a
-            href={fullShortUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            style={{
-              fontSize: "1.15rem",
-              fontWeight: 800,
-              color: "var(--accent-cyan)",
-              textDecoration: "none",
-              display: "inline-flex",
-              alignItems: "center",
-              gap: "0.4rem",
-              wordBreak: "break-all",
-            }}
-          >
-            <span>/{item.shortUrl}</span>
-            <ExternalLink size={14} />
-          </a>
+          <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+            <a
+              href={fullShortUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{
+                fontSize: "1.15rem",
+                fontWeight: 800,
+                color: "var(--accent-cyan)",
+                textDecoration: "none",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "0.4rem",
+                wordBreak: "break-all",
+              }}
+            >
+              <span>/{item.shortUrl}</span>
+              <ExternalLink size={14} />
+            </a>
+            {item.passwordProtected && (
+              <span
+                title="Password protected"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "0.25rem",
+                  fontSize: "0.65rem",
+                  fontWeight: 700,
+                  padding: "0.15rem 0.45rem",
+                  borderRadius: "999px",
+                  background: "rgba(157, 78, 221, 0.2)",
+                  color: "#d8b4fe",
+                }}
+              >
+                <Lock size={11} /> LOCKED
+              </span>
+            )}
+            {item.expiresAt && (
+              <span
+                title={`Expires ${new Date(item.expiresAt).toLocaleString()}`}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "0.25rem",
+                  fontSize: "0.65rem",
+                  fontWeight: 700,
+                  padding: "0.15rem 0.45rem",
+                  borderRadius: "999px",
+                  background: "rgba(255, 209, 102, 0.15)",
+                  color: "#ffd166",
+                }}
+              >
+                <Clock size={11} /> EXPIRES {formatDate(item.expiresAt)}
+              </span>
+            )}
+          </div>
           <span
             style={{
               fontSize: "0.8rem",
@@ -97,9 +154,14 @@ const LinkCard = ({ item, delay, onCopy, onDelete, copiedId, deletingId }) => {
         }}
       >
         <span style={{ color: "var(--text-secondary)" }}>CREATED {formatDate(item.createdAt)}</span>
+        {item.maxClicks && (
+          <span style={{ color: "var(--text-secondary)" }}>
+            LIMIT: {item.clicks ?? 0}/{item.maxClicks}
+          </span>
+        )}
       </div>
 
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: "0.5rem", flexWrap: "wrap" }}>
         <div style={{ display: "flex", alignItems: "baseline", gap: "0.5rem" }}>
           <span style={{ fontSize: "1.8rem", fontWeight: 800, color: "white" }}>
             {item.clicks ?? 0}
@@ -115,7 +177,7 @@ const LinkCard = ({ item, delay, onCopy, onDelete, copiedId, deletingId }) => {
             TOTAL CLICKS
           </span>
         </div>
-        <div style={{ display: "flex", gap: "0.5rem" }}>
+        <div style={{ display: "flex", gap: "0.45rem" }}>
           <Link
             to="/links/$id/analytics"
             params={{ id: item.id }}
@@ -123,7 +185,7 @@ const LinkCard = ({ item, delay, onCopy, onDelete, copiedId, deletingId }) => {
             style={{
               background: "rgba(157, 78, 221, 0.12)",
               border: "none",
-              padding: "0.75rem",
+              padding: "0.65rem",
               borderRadius: "8px",
               cursor: "pointer",
               color: "var(--accent-purple)",
@@ -136,12 +198,48 @@ const LinkCard = ({ item, delay, onCopy, onDelete, copiedId, deletingId }) => {
           </Link>
           <button
             type="button"
+            onClick={() => onOpenQr(item)}
+            title="QR Code"
+            style={{
+              background: "rgba(255,255,255,0.05)",
+              border: "none",
+              padding: "0.65rem",
+              borderRadius: "8px",
+              cursor: "pointer",
+              color: "var(--text-secondary)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <QrCode size={16} />
+          </button>
+          <button
+            type="button"
+            onClick={() => onOpenEdit(item)}
+            title="Edit destination URL"
+            style={{
+              background: "rgba(255,255,255,0.05)",
+              border: "none",
+              padding: "0.65rem",
+              borderRadius: "8px",
+              cursor: "pointer",
+              color: "var(--text-secondary)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <Edit2 size={16} />
+          </button>
+          <button
+            type="button"
             onClick={() => onCopy(fullShortUrl, item.id)}
             title="Copy short link"
             style={{
               background: isCopied ? "rgba(0, 240, 255, 0.2)" : "rgba(255,255,255,0.05)",
               border: "none",
-              padding: "0.75rem",
+              padding: "0.65rem",
               borderRadius: "8px",
               cursor: "pointer",
               color: isCopied ? "var(--accent-cyan)" : "var(--text-secondary)",
@@ -160,7 +258,7 @@ const LinkCard = ({ item, delay, onCopy, onDelete, copiedId, deletingId }) => {
             style={{
               background: "rgba(255,77,77,0.08)",
               border: "none",
-              padding: "0.75rem",
+              padding: "0.65rem",
               borderRadius: "8px",
               cursor: isDeleting ? "not-allowed" : "pointer",
               color: "#ff6b6b",
@@ -186,6 +284,10 @@ const LinksPage = () => {
   const [page, setPage] = useState(1);
   const [copiedId, setCopiedId] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
+  const [qrItem, setQrItem] = useState(null);
+  const [editItem, setEditItem] = useState(null);
+  const [editUrl, setEditUrl] = useState("");
+  const [savingEdit, setSavingEdit] = useState(false);
   const [actionError, setActionError] = useState("");
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -239,6 +341,23 @@ const LinksPage = () => {
     }
   };
 
+  const handleSaveEdit = async (e) => {
+    e.preventDefault();
+    if (!editItem || !editUrl.trim()) return;
+    setSavingEdit(true);
+    setActionError("");
+    try {
+      await updateShortUrlDestination(editItem.id, editUrl);
+      setEditItem(null);
+      setEditUrl("");
+      queryClient.invalidateQueries({ queryKey: ["userUrls"] });
+    } catch (err) {
+      setActionError(err.message || "Failed to update destination URL");
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
   return (
     <div
       style={{
@@ -258,7 +377,6 @@ const LinksPage = () => {
           gap: "2rem",
         }}
       >
-        {/* Header */}
         <div>
           <h1
             style={{
@@ -272,7 +390,7 @@ const LinksPage = () => {
             <span style={{ color: "var(--accent-purple)" }}>Ecosystem</span>
           </h1>
           <p style={{ color: "var(--text-secondary)", fontSize: "0.9rem", lineHeight: 1.5 }}>
-            Manage your shortened links and monitor real-time click performance.
+            Manage your shortened links, QR codes, and real-time click performance.
           </p>
         </div>
 
@@ -370,7 +488,6 @@ const LinksPage = () => {
           </div>
         )}
 
-        {/* List */}
         {isLoading ? (
           <div style={{ textAlign: "center", color: "var(--text-secondary)", padding: "2rem" }}>
             Loading your links...
@@ -396,6 +513,12 @@ const LinksPage = () => {
                 delay={i * 0.05}
                 onCopy={handleCopy}
                 onDelete={handleDelete}
+                onOpenQr={setQrItem}
+                onOpenEdit={(link) => {
+                  setEditItem(link);
+                  setEditUrl(link.fullUrl);
+                  setActionError("");
+                }}
                 copiedId={copiedId}
                 deletingId={deletingId}
               />
@@ -484,6 +607,143 @@ const LinksPage = () => {
           </div>
         </div>
       </div>
+
+      {/* QR Code Modal */}
+      {qrItem && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(0,0,0,0.7)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 100,
+            padding: "1rem",
+          }}
+        >
+          <div
+            className="glass"
+            style={{
+              background: "#161823",
+              padding: "1.5rem",
+              borderRadius: "16px",
+              maxWidth: "340px",
+              width: "100%",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: "1rem",
+            }}
+          >
+            <div style={{ width: "100%", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <span style={{ fontWeight: 800, color: "var(--accent-cyan)" }}>/{qrItem.shortUrl}</span>
+              <button
+                type="button"
+                onClick={() => setQrItem(null)}
+                style={{ background: "transparent", border: "none", color: "var(--text-secondary)", cursor: "pointer" }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <img
+              src={getQrDownloadUrl(qrItem.id)}
+              alt={`QR code for ${qrItem.shortUrl}`}
+              style={{ width: "220px", height: "220px", borderRadius: "12px", background: "white", padding: "8px" }}
+            />
+            <a
+              href={getQrDownloadUrl(qrItem.id)}
+              download={`qr-${qrItem.shortUrl}.png`}
+              className="btn-primary"
+              style={{
+                width: "100%",
+                padding: "0.75rem",
+                borderRadius: "8px",
+                textDecoration: "none",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: "0.5rem",
+                fontSize: "0.85rem",
+              }}
+            >
+              <Download size={16} /> DOWNLOAD PNG
+            </a>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Destination Modal */}
+      {editItem && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(0,0,0,0.7)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 100,
+            padding: "1rem",
+          }}
+        >
+          <form
+            onSubmit={handleSaveEdit}
+            className="glass"
+            style={{
+              background: "#161823",
+              padding: "1.5rem",
+              borderRadius: "16px",
+              maxWidth: "420px",
+              width: "100%",
+              display: "flex",
+              flexDirection: "column",
+              gap: "1rem",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <span style={{ fontWeight: 800 }}>Edit /{editItem.shortUrl}</span>
+              <button
+                type="button"
+                onClick={() => setEditItem(null)}
+                style={{ background: "transparent", border: "none", color: "var(--text-secondary)", cursor: "pointer" }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <input
+              type="url"
+              value={editUrl}
+              onChange={(e) => setEditUrl(e.target.value)}
+              required
+              placeholder="https://example.com"
+              className="input-glow"
+              style={{
+                background: "rgba(0,0,0,0.35)",
+                border: "1px solid rgba(255,255,255,0.1)",
+                borderRadius: "8px",
+                color: "white",
+                padding: "0.75rem",
+                fontSize: "0.9rem",
+              }}
+            />
+            <button
+              type="submit"
+              disabled={savingEdit}
+              className="btn-primary"
+              style={{
+                padding: "0.85rem",
+                borderRadius: "8px",
+                fontSize: "0.85rem",
+                opacity: savingEdit ? 0.6 : 1,
+                cursor: savingEdit ? "not-allowed" : "pointer",
+              }}
+            >
+              {savingEdit ? "SAVING..." : "SAVE DESTINATION"}
+            </button>
+          </form>
+        </div>
+      )}
 
       <BottomNav active="links" />
     </div>

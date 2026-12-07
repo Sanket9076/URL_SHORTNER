@@ -1,6 +1,7 @@
 package com.urlshortener.service;
 
 import com.urlshortener.config.AppProperties;
+import com.urlshortener.dto.CreateShortUrlRequest;
 import com.urlshortener.dto.CreateShortUrlResponse;
 import com.urlshortener.dto.ShortUrlResponse;
 import com.urlshortener.exception.BadRequestException;
@@ -10,13 +11,18 @@ import com.urlshortener.exception.ResourceNotFoundException;
 import com.urlshortener.exception.UnauthorizedException;
 import com.urlshortener.model.ShortUrl;
 import com.urlshortener.repository.ShortUrlRepository;
+import com.urlshortener.service.ShortUrlService.RedirectResolution;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -41,17 +47,20 @@ class ShortUrlServiceTest {
     private ClickCounterService clickCounterService;
 
     private ShortUrlService shortUrlService;
+    private PasswordEncoder passwordEncoder;
 
     @BeforeEach
     void setUp() {
         AppProperties properties = new AppProperties();
         properties.setBaseUrl("http://localhost:8080/");
         UrlValidationService urlValidationService = new UrlValidationService(properties);
+        passwordEncoder = new BCryptPasswordEncoder();
         shortUrlService = new ShortUrlService(
                 shortUrlRepository,
                 urlCacheService,
                 clickCounterService,
                 urlValidationService,
+                passwordEncoder,
                 properties
         );
     }
@@ -162,5 +171,73 @@ class ShortUrlServiceTest {
         verify(shortUrlRepository).delete(url);
         verify(urlCacheService).evict("abc1234");
         verify(clickCounterService).clearPendingClicks("abc1234");
+    }
+
+    @Test
+    void enforcesExpiryAndMaxClicks() {
+        ShortUrl expired = new ShortUrl("https://example.com", "exp1", "u1");
+        expired.setExpiresAt(Instant.now().minus(1, ChronoUnit.MINUTES));
+        when(urlCacheService.getDestination("exp1")).thenReturn(Optional.empty());
+        when(shortUrlRepository.findByShortUrl("exp1")).thenReturn(Optional.of(expired));
+
+        assertThat(shortUrlService.resolveForRedirect("exp1"))
+                .isInstanceOf(RedirectResolution.Expired.class);
+
+        ShortUrl capped = new ShortUrl("https://example.com", "cap1", "u1");
+        capped.setMaxClicks(5L);
+        capped.setClicks(3L);
+        when(urlCacheService.getDestination("cap1")).thenReturn(Optional.empty());
+        when(shortUrlRepository.findByShortUrl("cap1")).thenReturn(Optional.of(capped));
+        when(clickCounterService.getPendingClicks("cap1")).thenReturn(2L);
+
+        assertThat(shortUrlService.resolveForRedirect("cap1"))
+                .isInstanceOf(RedirectResolution.Expired.class);
+    }
+
+    @Test
+    void requiresPasswordAndUnlocksWithValidBcryptPassword() {
+        ShortUrl locked = new ShortUrl("https://secret.example.com", "sec1", "u1");
+        locked.setPasswordHash(passwordEncoder.encode("my-secret"));
+        when(urlCacheService.getDestination("sec1")).thenReturn(Optional.empty());
+        when(shortUrlRepository.findByShortUrl("sec1")).thenReturn(Optional.of(locked));
+
+        assertThat(shortUrlService.resolveForRedirect("sec1"))
+                .isInstanceOf(RedirectResolution.PasswordRequired.class);
+        assertThat(shortUrlService.unlockAndResolve("sec1", "wrong"))
+                .isInstanceOf(RedirectResolution.InvalidPassword.class);
+        assertThat(shortUrlService.unlockAndResolve("sec1", "my-secret"))
+                .isEqualTo(new RedirectResolution.Redirect("https://secret.example.com"));
+        verify(clickCounterService).recordClick("sec1");
+    }
+
+    @Test
+    void updateDestinationUrlValidatesOwnershipAndEvictsCache() {
+        ShortUrl existing = new ShortUrl("https://old.example.com", "edit1", "owner-1");
+        existing.setId("url-1");
+        when(shortUrlRepository.findById("url-1")).thenReturn(Optional.of(existing));
+        when(shortUrlRepository.save(any(ShortUrl.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        assertThatThrownBy(() ->
+                shortUrlService.updateDestinationUrl("url-1", "other", "https://new.example.com"))
+                .isInstanceOf(ForbiddenException.class);
+
+        ShortUrlResponse updated =
+                shortUrlService.updateDestinationUrl("url-1", "owner-1", "https://new.example.com");
+        assertThat(updated.fullUrl()).isEqualTo("https://new.example.com");
+        verify(urlCacheService).evict("edit1");
+        verify(urlCacheService).cacheDestination("edit1", "https://new.example.com");
+    }
+
+    @Test
+    void rejectsPastExpiryDateOnCreate() {
+        CreateShortUrlRequest request = new CreateShortUrlRequest(
+                "https://example.com",
+                null,
+                Instant.now().minus(5, ChronoUnit.MINUTES),
+                null,
+                null
+        );
+        assertThatThrownBy(() -> shortUrlService.createShortUrl(request, "u1"))
+                .isInstanceOf(BadRequestException.class);
     }
 }

@@ -98,6 +98,16 @@ public class ClickCounterService {
         }
     }
 
+    public long getPendingClicks(String shortCode) {
+        try {
+            Object raw = redisTemplate.opsForHash().get(CLICKS_BUFFER_KEY, shortCode);
+            return Math.max(0L, parseLong(raw));
+        } catch (DataAccessException ex) {
+            log.warn("Unable to read pending clicks for {}: {}", shortCode, ex.getMessage());
+            return 0L;
+        }
+    }
+
     public void clearPendingClicks(String shortCode) {
         try {
             redisTemplate.opsForHash().delete(CLICKS_BUFFER_KEY, shortCode);

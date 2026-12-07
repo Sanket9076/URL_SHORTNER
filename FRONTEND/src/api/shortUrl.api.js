@@ -1,10 +1,29 @@
-import axiosInstance from "../utils/axiosInstance";
+import axiosInstance, { API_URL } from "../utils/axiosInstance";
 
-export const createShortUrl = async (url, slug) => {
-  const payload = slug && slug.trim() ? { url: url.trim(), slug: slug.trim() } : { url: url.trim() };
+export const createShortUrl = async (url, slug, options = {}) => {
+  const payload = { url: url.trim() };
+  if (slug && slug.trim()) {
+    payload.slug = slug.trim();
+  }
+  if (options.expiresAt) {
+    payload.expiresAt = new Date(options.expiresAt).toISOString();
+  }
+  if (options.maxClicks !== undefined && options.maxClicks !== "") {
+    payload.maxClicks = Number(options.maxClicks);
+  }
+  if (options.password && options.password.trim()) {
+    payload.password = options.password;
+  }
   const { data } = await axiosInstance.post("/api/create", payload);
   return data;
 };
+
+export const updateShortUrlDestination = async (id, url) => {
+  const { data } = await axiosInstance.patch(`/api/urls/${id}`, { url: url.trim() });
+  return data;
+};
+
+export const getQrDownloadUrl = (id) => `${API_URL}/api/urls/${id}/qr`;
 
 export const deleteShortUrl = async (id) => {
   const { data } = await axiosInstance.delete(`/api/urls/${id}`);

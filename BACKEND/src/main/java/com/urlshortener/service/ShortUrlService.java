@@ -1,6 +1,7 @@
 package com.urlshortener.service;
 
 import com.urlshortener.config.AppProperties;
+import com.urlshortener.dto.CreateShortUrlRequest;
 import com.urlshortener.dto.CreateShortUrlResponse;
 import com.urlshortener.dto.ShortUrlResponse;
 import com.urlshortener.exception.BadRequestException;
@@ -10,17 +11,20 @@ import com.urlshortener.exception.ResourceNotFoundException;
 import com.urlshortener.exception.UnauthorizedException;
 import com.urlshortener.model.ShortUrl;
 import com.urlshortener.repository.ShortUrlRepository;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
 import java.security.SecureRandom;
+import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * Business logic for creating, resolving, listing, and deleting shortened URLs.
+ * Business logic for creating, resolving, updating, generating QR codes, and deleting shortened URLs.
  */
 @Service
 public class ShortUrlService {
@@ -38,6 +42,7 @@ public class ShortUrlService {
     private final UrlCacheService urlCacheService;
     private final ClickCounterService clickCounterService;
     private final UrlValidationService urlValidationService;
+    private final PasswordEncoder passwordEncoder;
     private final AppProperties appProperties;
     private final SecureRandom secureRandom = new SecureRandom();
 
@@ -46,22 +51,45 @@ public class ShortUrlService {
             UrlCacheService urlCacheService,
             ClickCounterService clickCounterService,
             UrlValidationService urlValidationService,
+            PasswordEncoder passwordEncoder,
             AppProperties appProperties
     ) {
         this.shortUrlRepository = shortUrlRepository;
         this.urlCacheService = urlCacheService;
         this.clickCounterService = clickCounterService;
         this.urlValidationService = urlValidationService;
+        this.passwordEncoder = passwordEncoder;
         this.appProperties = appProperties;
     }
 
     public CreateShortUrlResponse createShortUrl(String rawUrl, String rawSlug, String userId) {
-        String validUrl = urlValidationService.validateAndNormalize(rawUrl);
-        String shortCode = resolveShortCode(rawSlug, userId);
+        return createShortUrl(new CreateShortUrlRequest(rawUrl, rawSlug), userId);
+    }
+
+    public CreateShortUrlResponse createShortUrl(CreateShortUrlRequest request, String userId) {
+        String validUrl = urlValidationService.validateAndNormalize(request.url());
+        String shortCode = resolveShortCode(request.slug(), userId);
+
+        if (request.expiresAt() != null && !request.expiresAt().isAfter(Instant.now())) {
+            throw new BadRequestException("Expiry date must be in the future");
+        }
+        if (request.maxClicks() != null && request.maxClicks() < 1) {
+            throw new BadRequestException("Max clicks must be at least 1");
+        }
 
         ShortUrl entity = new ShortUrl(validUrl, shortCode, userId);
+        entity.setExpiresAt(request.expiresAt());
+        entity.setMaxClicks(request.maxClicks());
+        if (request.password() != null && !request.password().isBlank()) {
+            entity.setPasswordHash(passwordEncoder.encode(request.password()));
+        }
+
         shortUrlRepository.save(entity);
-        urlCacheService.cacheDestination(shortCode, validUrl);
+
+        // Only cache unrestricted links directly so expiry, max-clicks, and password checks always run.
+        if (!entity.hasRestrictions()) {
+            urlCacheService.cacheDestination(shortCode, validUrl);
+        }
 
         return new CreateShortUrlResponse(
                 buildFullShortUrl(shortCode),
@@ -71,16 +99,56 @@ public class ShortUrlService {
     }
 
     public String resolveAndIncrementClicks(String shortCode) {
-        String destination = urlCacheService.getDestination(shortCode)
-                .orElseGet(() -> {
-                    ShortUrl entity = shortUrlRepository.findByShortUrl(shortCode)
-                            .orElseThrow(() -> new ResourceNotFoundException("Short URL not found"));
-                    urlCacheService.cacheDestination(shortCode, entity.getFullUrl());
-                    return entity.getFullUrl();
-                });
+        RedirectResolution resolution = resolveForRedirect(shortCode);
+        if (resolution instanceof RedirectResolution.Redirect redirect) {
+            return redirect.destinationUrl();
+        }
+        throw new ResourceNotFoundException("Short URL not found");
+    }
+
+    public RedirectResolution resolveForRedirect(String shortCode) {
+        Optional<String> cached = urlCacheService.getDestination(shortCode);
+        if (cached.isPresent()) {
+            clickCounterService.recordClick(shortCode);
+            return new RedirectResolution.Redirect(cached.get());
+        }
+
+        ShortUrl entity = shortUrlRepository.findByShortUrl(shortCode)
+                .orElseThrow(() -> new ResourceNotFoundException("Short URL not found"));
+
+        RedirectResolution restrictionResult = checkRestrictions(entity);
+        if (restrictionResult != null) {
+            return restrictionResult;
+        }
+
+        if (!entity.hasRestrictions()) {
+            urlCacheService.cacheDestination(shortCode, entity.getFullUrl());
+        }
 
         clickCounterService.recordClick(shortCode);
-        return destination;
+        return new RedirectResolution.Redirect(entity.getFullUrl());
+    }
+
+    public RedirectResolution unlockAndResolve(String shortCode, String rawPassword) {
+        ShortUrl entity = shortUrlRepository.findByShortUrl(shortCode)
+                .orElseThrow(() -> new ResourceNotFoundException("Short URL not found"));
+
+        if (isExpired(entity)) {
+            return new RedirectResolution.Expired("This link has expired.");
+        }
+        if (isMaxClicksReached(entity)) {
+            return new RedirectResolution.Expired("This link has reached its maximum click limit.");
+        }
+
+        String hash = entity.getPasswordHash();
+        if (hash != null && !hash.isBlank()) {
+            if (rawPassword == null || !passwordEncoder.matches(rawPassword, hash)) {
+                return new RedirectResolution.InvalidPassword(shortCode);
+            }
+        }
+
+        clickCounterService.recordClick(shortCode);
+        return new RedirectResolution.Redirect(entity.getFullUrl());
     }
 
     public List<ShortUrlResponse> getUserUrls(String userId) {
@@ -93,21 +161,87 @@ public class ShortUrlService {
                             entity.getFullUrl(),
                             entity.getShortUrl(),
                             entity.getClicks() + buffered,
-                            entity.getCreatedAt()
+                            entity.getCreatedAt(),
+                            entity.getExpiresAt(),
+                            entity.getMaxClicks(),
+                            entity.getPasswordHash() != null && !entity.getPasswordHash().isBlank()
                     );
                 })
                 .toList();
     }
 
-    public void deleteUserUrl(String id, String userId) {
-        ShortUrl existing = shortUrlRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Short URL not found"));
-        if (userId == null || !userId.equals(existing.getUserId())) {
-            throw new ForbiddenException("You do not have permission to delete this link");
+    public ShortUrlResponse updateDestinationUrl(String id, String userId, String newUrl) {
+        ShortUrl existing = getOwnedUrl(id, userId);
+        String validUrl = urlValidationService.validateAndNormalize(newUrl);
+        existing.setFullUrl(validUrl);
+        ShortUrl saved = shortUrlRepository.save(existing);
+
+        urlCacheService.evict(existing.getShortUrl());
+        if (!saved.hasRestrictions()) {
+            urlCacheService.cacheDestination(saved.getShortUrl(), validUrl);
         }
+
+        long buffered = clickCounterService.getPendingClicks(saved.getShortUrl());
+        return new ShortUrlResponse(
+                saved.getId(),
+                saved.getFullUrl(),
+                saved.getShortUrl(),
+                saved.getClicks() + buffered,
+                saved.getCreatedAt(),
+                saved.getExpiresAt(),
+                saved.getMaxClicks(),
+                saved.getPasswordHash() != null && !saved.getPasswordHash().isBlank()
+        );
+    }
+
+    public String getOwnedFullShortUrl(String id, String userId) {
+        ShortUrl existing = getOwnedUrl(id, userId);
+        return buildFullShortUrl(existing.getShortUrl());
+    }
+
+    public String getOwnedShortCode(String id, String userId) {
+        return getOwnedUrl(id, userId).getShortUrl();
+    }
+
+    public void deleteUserUrl(String id, String userId) {
+        ShortUrl existing = getOwnedUrl(id, userId);
         shortUrlRepository.delete(existing);
         urlCacheService.evict(existing.getShortUrl());
         clickCounterService.clearPendingClicks(existing.getShortUrl());
+    }
+
+    private ShortUrl getOwnedUrl(String id, String userId) {
+        ShortUrl existing = shortUrlRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Short URL not found"));
+        if (userId == null || !userId.equals(existing.getUserId())) {
+            throw new ForbiddenException("You do not have permission to modify this link");
+        }
+        return existing;
+    }
+
+    private RedirectResolution checkRestrictions(ShortUrl entity) {
+        if (isExpired(entity)) {
+            return new RedirectResolution.Expired("This link has expired.");
+        }
+        if (isMaxClicksReached(entity)) {
+            return new RedirectResolution.Expired("This link has reached its maximum click limit.");
+        }
+        if (entity.getPasswordHash() != null && !entity.getPasswordHash().isBlank()) {
+            return new RedirectResolution.PasswordRequired(entity.getShortUrl());
+        }
+        return null;
+    }
+
+    private static boolean isExpired(ShortUrl entity) {
+        return entity.getExpiresAt() != null && !Instant.now().isBefore(entity.getExpiresAt());
+    }
+
+    private boolean isMaxClicksReached(ShortUrl entity) {
+        if (entity.getMaxClicks() == null) {
+            return false;
+        }
+        long totalClicks = entity.getClicks() + clickCounterService.getPendingClicks(entity.getShortUrl());
+        return totalClicks >= entity.getMaxClicks();
     }
 
     private String resolveShortCode(String rawSlug, String userId) {
@@ -154,5 +288,19 @@ public class ShortUrlService {
         }
         String normalizedBase = base.endsWith("/") ? base.substring(0, base.length() - 1) : base;
         return normalizedBase + "/" + shortCode;
+    }
+
+    public sealed interface RedirectResolution {
+        record Redirect(String destinationUrl) implements RedirectResolution {
+        }
+
+        record Expired(String reason) implements RedirectResolution {
+        }
+
+        record PasswordRequired(String shortCode) implements RedirectResolution {
+        }
+
+        record InvalidPassword(String shortCode) implements RedirectResolution {
+        }
     }
 }
