@@ -2,6 +2,7 @@ package com.urlshortener.service;
 
 import com.urlshortener.config.AppProperties;
 import com.urlshortener.dto.CreateShortUrlResponse;
+import com.urlshortener.dto.ShortUrlResponse;
 import com.urlshortener.exception.BadRequestException;
 import com.urlshortener.exception.ConflictException;
 import com.urlshortener.exception.ForbiddenException;
@@ -15,17 +16,15 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.data.mongodb.core.FindAndModifyOptions;
-import org.springframework.data.mongodb.core.MongoTemplate;
-import org.springframework.data.mongodb.core.query.Query;
-import org.springframework.data.mongodb.core.query.Update;
 
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -36,7 +35,10 @@ class ShortUrlServiceTest {
     private ShortUrlRepository shortUrlRepository;
 
     @Mock
-    private MongoTemplate mongoTemplate;
+    private UrlCacheService urlCacheService;
+
+    @Mock
+    private ClickCounterService clickCounterService;
 
     private ShortUrlService shortUrlService;
 
@@ -44,11 +46,16 @@ class ShortUrlServiceTest {
     void setUp() {
         AppProperties properties = new AppProperties();
         properties.setBaseUrl("http://localhost:8080/");
-        shortUrlService = new ShortUrlService(shortUrlRepository, mongoTemplate, properties);
+        shortUrlService = new ShortUrlService(
+                shortUrlRepository,
+                urlCacheService,
+                clickCounterService,
+                properties
+        );
     }
 
     @Test
-    void createsRandomShortUrlWithoutTrailingDoubleSlash() {
+    void createsRandomShortUrlWithoutTrailingDoubleSlashAndWarmsCache() {
         when(shortUrlRepository.existsByShortUrl(any())).thenReturn(false);
 
         CreateShortUrlResponse response =
@@ -61,6 +68,7 @@ class ShortUrlServiceTest {
         ArgumentCaptor<ShortUrl> captor = ArgumentCaptor.forClass(ShortUrl.class);
         verify(shortUrlRepository).save(captor.capture());
         assertThat(captor.getValue().getUserId()).isNull();
+        verify(urlCacheService).cacheDestination(response.shortCode(), "https://example.com/path");
     }
 
     @Test
@@ -98,17 +106,49 @@ class ShortUrlServiceTest {
     }
 
     @Test
-    void resolveAndIncrementClicksThrowsNotFoundWhenMissing() {
-        when(mongoTemplate.findAndModify(
-                any(Query.class), any(Update.class), any(FindAndModifyOptions.class), eq(ShortUrl.class)))
-                .thenReturn(null);
+    void resolveUsesCacheOnHitAndRecordsAsyncClick() {
+        when(urlCacheService.getDestination("abc1234")).thenReturn(Optional.of("https://cached.example.com"));
 
+        String destination = shortUrlService.resolveAndIncrementClicks("abc1234");
+
+        assertThat(destination).isEqualTo("https://cached.example.com");
+        verify(shortUrlRepository, never()).findByShortUrl("abc1234");
+        verify(clickCounterService).recordClick("abc1234");
+    }
+
+    @Test
+    void resolvePopulatesCacheOnMissAndThrowsNotFoundWhenMissing() {
+        when(urlCacheService.getDestination("abc1234")).thenReturn(Optional.empty());
+        when(shortUrlRepository.findByShortUrl("abc1234"))
+                .thenReturn(Optional.of(new ShortUrl("https://db.example.com", "abc1234", "u1")));
+
+        String destination = shortUrlService.resolveAndIncrementClicks("abc1234");
+        assertThat(destination).isEqualTo("https://db.example.com");
+        verify(urlCacheService).cacheDestination("abc1234", "https://db.example.com");
+        verify(clickCounterService).recordClick("abc1234");
+
+        when(urlCacheService.getDestination("missing")).thenReturn(Optional.empty());
+        when(shortUrlRepository.findByShortUrl("missing")).thenReturn(Optional.empty());
         assertThatThrownBy(() -> shortUrlService.resolveAndIncrementClicks("missing"))
                 .isInstanceOf(ResourceNotFoundException.class);
     }
 
     @Test
-    void deleteUserUrlEnforcesOwnership() {
+    void getUserUrlsIncludesBufferedClicks() {
+        ShortUrl url = new ShortUrl("https://example.com", "abc1234", "owner-1");
+        url.setId("url-1");
+        url.setClicks(10L);
+        when(shortUrlRepository.findByUserIdOrderByCreatedAtDesc("owner-1")).thenReturn(List.of(url));
+        when(clickCounterService.getAllPendingClicks()).thenReturn(Map.of("abc1234", 4L));
+
+        List<ShortUrlResponse> results = shortUrlService.getUserUrls("owner-1");
+
+        assertThat(results).hasSize(1);
+        assertThat(results.get(0).clicks()).isEqualTo(14L);
+    }
+
+    @Test
+    void deleteUserUrlEnforcesOwnershipAndEvictsCache() {
         ShortUrl url = new ShortUrl("https://example.com", "abc1234", "owner-1");
         url.setId("url-1");
         when(shortUrlRepository.findById("url-1")).thenReturn(Optional.of(url));
@@ -118,5 +158,7 @@ class ShortUrlServiceTest {
 
         shortUrlService.deleteUserUrl("url-1", "owner-1");
         verify(shortUrlRepository).delete(url);
+        verify(urlCacheService).evict("abc1234");
+        verify(clickCounterService).clearPendingClicks("abc1234");
     }
 }

@@ -10,11 +10,6 @@ import com.urlshortener.exception.ResourceNotFoundException;
 import com.urlshortener.exception.UnauthorizedException;
 import com.urlshortener.model.ShortUrl;
 import com.urlshortener.repository.ShortUrlRepository;
-import org.springframework.data.mongodb.core.FindAndModifyOptions;
-import org.springframework.data.mongodb.core.MongoTemplate;
-import org.springframework.data.mongodb.core.query.Criteria;
-import org.springframework.data.mongodb.core.query.Query;
-import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.stereotype.Service;
 
 import java.net.URI;
@@ -22,6 +17,7 @@ import java.net.URISyntaxException;
 import java.security.SecureRandom;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -41,17 +37,20 @@ public class ShortUrlService {
     );
 
     private final ShortUrlRepository shortUrlRepository;
-    private final MongoTemplate mongoTemplate;
+    private final UrlCacheService urlCacheService;
+    private final ClickCounterService clickCounterService;
     private final AppProperties appProperties;
     private final SecureRandom secureRandom = new SecureRandom();
 
     public ShortUrlService(
             ShortUrlRepository shortUrlRepository,
-            MongoTemplate mongoTemplate,
+            UrlCacheService urlCacheService,
+            ClickCounterService clickCounterService,
             AppProperties appProperties
     ) {
         this.shortUrlRepository = shortUrlRepository;
-        this.mongoTemplate = mongoTemplate;
+        this.urlCacheService = urlCacheService;
+        this.clickCounterService = clickCounterService;
         this.appProperties = appProperties;
     }
 
@@ -61,6 +60,7 @@ public class ShortUrlService {
 
         ShortUrl entity = new ShortUrl(validUrl, shortCode, userId);
         shortUrlRepository.save(entity);
+        urlCacheService.cacheDestination(shortCode, validUrl);
 
         return new CreateShortUrlResponse(
                 buildFullShortUrl(shortCode),
@@ -70,23 +70,31 @@ public class ShortUrlService {
     }
 
     public String resolveAndIncrementClicks(String shortCode) {
-        Query query = Query.query(Criteria.where("short_url").is(shortCode));
-        Update update = new Update().inc("clicks", 1);
-        ShortUrl updated = mongoTemplate.findAndModify(
-                query,
-                update,
-                FindAndModifyOptions.options().returnNew(true),
-                ShortUrl.class
-        );
-        if (updated == null) {
-            throw new ResourceNotFoundException("Short URL not found");
-        }
-        return updated.getFullUrl();
+        String destination = urlCacheService.getDestination(shortCode)
+                .orElseGet(() -> {
+                    ShortUrl entity = shortUrlRepository.findByShortUrl(shortCode)
+                            .orElseThrow(() -> new ResourceNotFoundException("Short URL not found"));
+                    urlCacheService.cacheDestination(shortCode, entity.getFullUrl());
+                    return entity.getFullUrl();
+                });
+
+        clickCounterService.recordClick(shortCode);
+        return destination;
     }
 
     public List<ShortUrlResponse> getUserUrls(String userId) {
+        Map<String, Long> pendingClicks = clickCounterService.getAllPendingClicks();
         return shortUrlRepository.findByUserIdOrderByCreatedAtDesc(userId).stream()
-                .map(ShortUrlResponse::from)
+                .map(entity -> {
+                    long buffered = pendingClicks.getOrDefault(entity.getShortUrl(), 0L);
+                    return new ShortUrlResponse(
+                            entity.getId(),
+                            entity.getFullUrl(),
+                            entity.getShortUrl(),
+                            entity.getClicks() + buffered,
+                            entity.getCreatedAt()
+                    );
+                })
                 .toList();
     }
 
@@ -97,6 +105,8 @@ public class ShortUrlService {
             throw new ForbiddenException("You do not have permission to delete this link");
         }
         shortUrlRepository.delete(existing);
+        urlCacheService.evict(existing.getShortUrl());
+        clickCounterService.clearPendingClicks(existing.getShortUrl());
     }
 
     private String resolveShortCode(String rawSlug, String userId) {

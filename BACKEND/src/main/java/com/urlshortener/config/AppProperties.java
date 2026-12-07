@@ -14,6 +14,8 @@ public class AppProperties {
     private long jwtExpirationMs = 3_600_000L;
     private boolean cookieSecure = false;
     private String cookieSameSite = "Lax";
+    private long cacheTtlSeconds = 3600L;
+    private long clickFlushIntervalMs = 10_000L;
 
     public String getBaseUrl() {
         return baseUrl;
@@ -61,5 +63,21 @@ public class AppProperties {
 
     public void setCookieSameSite(String cookieSameSite) {
         this.cookieSameSite = cookieSameSite;
+    }
+
+    public long getCacheTtlSeconds() {
+        return cacheTtlSeconds;
+    }
+
+    public void setCacheTtlSeconds(long cacheTtlSeconds) {
+        this.cacheTtlSeconds = cacheTtlSeconds;
+    }
+
+    public long getClickFlushIntervalMs() {
+        return clickFlushIntervalMs;
+    }
+
+    public void setClickFlushIntervalMs(long clickFlushIntervalMs) {
+        this.clickFlushIntervalMs = clickFlushIntervalMs;
     }
 }
