@@ -1,0 +1,171 @@
+package com.urlshortener.integration;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.urlshortener.service.ClickCounterService;
+import jakarta.servlet.http.Cookie;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.containers.MongoDBContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.utility.DockerImageName;
+
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * End-to-end integration tests backed by real MongoDB and Redis Testcontainers.
+ * Skipped automatically if Docker is unavailable in the local environment.
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+@Testcontainers(disabledWithoutDocker = true)
+class UrlShortenerIntegrationTest {
+
+    @Container
+    @ServiceConnection
+    static final MongoDBContainer MONGO = new MongoDBContainer(DockerImageName.parse("mongo:7"));
+
+    @Container
+    static final GenericContainer<?> REDIS =
+            new GenericContainer<>(DockerImageName.parse("redis:7-alpine")).withExposedPorts(6379);
+
+    @DynamicPropertySource
+    static void registerProperties(DynamicPropertyRegistry registry) {
+        registry.add("spring.data.redis.host", REDIS::getHost);
+        registry.add("spring.data.redis.port", () -> REDIS.getMappedPort(6379));
+        registry.add("app.rate-limit.create-capacity", () -> "5");
+        registry.add("app.rate-limit.create-window-seconds", () -> "60");
+    }
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    @Autowired
+    private StringRedisTemplate redisTemplate;
+
+    @Autowired
+    private ClickCounterService clickCounterService;
+
+    @Test
+    void cachesRedirectInvalidatesOnEditAndFlushesAnalytics() throws Exception {
+        Cookie authCookie = registerAndGetCookie("it-cache@example.com");
+
+        MvcResult createResult = mockMvc.perform(post("/api/create")
+                        .cookie(authCookie)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"url":"https://example.com/initial","slug":"it-cache"}
+                                """))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        String shortCode = objectMapper.readTree(createResult.getResponse().getContentAsString())
+                .get("shortCode").asText();
+
+        assertThat(redisTemplate.opsForValue().get("url:dest:" + shortCode))
+                .isEqualTo("https://example.com/initial");
+
+        mockMvc.perform(get("/" + shortCode)
+                        .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0) Chrome/125.0")
+                        .header("CF-IPCountry", "IN"))
+                .andExpect(status().isFound())
+                .andExpect(header().string("Location", "https://example.com/initial"));
+
+        // Wait briefly for @Async click buffering and ClickEvent persistence, then flush
+        Thread.sleep(400);
+        clickCounterService.flushBufferedClicks();
+
+        MvcResult listResult = mockMvc.perform(get("/api/user/urls").cookie(authCookie))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.urls[0].clicks").value(1))
+                .andReturn();
+
+        String urlId = objectMapper.readTree(listResult.getResponse().getContentAsString())
+                .get("urls").get(0).get("id").asText();
+
+        mockMvc.perform(get("/api/urls/" + urlId + "/analytics?days=30").cookie(authCookie))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalClicks").value(1))
+                .andExpect(jsonPath("$.countries[0].name").value("IN"));
+
+        mockMvc.perform(patch("/api/urls/" + urlId)
+                        .cookie(authCookie)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"url":"https://example.com/updated"}
+                                """))
+                .andExpect(status().isOk());
+
+        assertThat(redisTemplate.opsForValue().get("url:dest:" + shortCode))
+                .isEqualTo("https://example.com/updated");
+    }
+
+    @Test
+    void enforcesMaxClicksAndRateLimiting() throws Exception {
+        Cookie authCookie = registerAndGetCookie("it-limit@example.com");
+        String futureExpiry = Instant.now().plus(1, ChronoUnit.DAYS).toString();
+
+        mockMvc.perform(post("/api/create")
+                        .cookie(authCookie)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"url":"https://example.com/one","slug":"it-once","maxClicks":1,"expiresAt":"%s"}
+                                """.formatted(futureExpiry)))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/it-once")).andExpect(status().isFound());
+        Thread.sleep(300);
+        mockMvc.perform(get("/it-once")).andExpect(status().isGone());
+
+        // Trigger rate limit (capacity=5 per window for IP)
+        for (int i = 0; i < 6; i++) {
+            MvcResult res = mockMvc.perform(post("/api/create")
+                            .header("X-Forwarded-For", "198.51.100.77")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"url":"https://example.com/rl/%d"}
+                                    """.formatted(i)))
+                    .andReturn();
+            if (i == 5) {
+                assertThat(res.getResponse().getStatus()).isEqualTo(429);
+                assertThat(res.getResponse().getHeader("Retry-After")).isNotBlank();
+            }
+        }
+    }
+
+    private Cookie registerAndGetCookie(String email) throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Tester","email":"%s","password":"password123"}
+                                """.formatted(email)))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode json = objectMapper.readTree(result.getResponse().getContentAsString());
+        assertThat(json.get("user").get("email").asText()).isEqualTo(email);
+        return result.getResponse().getCookie("accessToken");
+    }
+}

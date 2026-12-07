@@ -92,3 +92,15 @@ URL_SHORTNER/
 cd BACKEND
 mvn test
 ```
+
+## Load Testing (`k6`) — With vs. Without Redis
+
+Run the redirect benchmark against a running backend (`http://localhost:8080`):
+```bash
+k6 run k6/redirect-test.js
+```
+
+| Mode | Lookup Path | Click Write Path | Expected Latency & Bottleneck |
+| --- | --- | --- | --- |
+| **Without Redis** (MongoDB-only fallback) | Every `GET /{shortCode}` queries MongoDB (`short_urls.short_url`) | Synchronous MongoDB `updateFirst` per click | Higher p95/p99 latency under 100+ VUs due to per-request MongoDB read + write lock contention |
+| **With Redis + Async Counting** | Sub-millisecond Redis `GET url:dest:{shortCode}` on cache hit | Non-blocking `@Async` `HINCRBY` in Redis, flushed to MongoDB every 10s | Consistently low p95 latency and higher throughput because MongoDB is off the hot redirect path |
