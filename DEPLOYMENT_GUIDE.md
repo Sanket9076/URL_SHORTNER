@@ -25,7 +25,7 @@ The `BACKEND/` directory includes a multi-stage `Dockerfile` for Java 21 + Sprin
    - `FRONTEND_URL`: Your Vercel frontend URL (set after Step 3)
    - `COOKIE_SECURE`: `true`
    - `COOKIE_SAME_SITE`: `None` (required for cross-origin cookies between Vercel and Render)
-   - *(Optional)* `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD` (if using managed Redis / Upstash; if omitted, the backend automatically falls back to MongoDB & in-memory rate limiting)
+   - *(Optional)* `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`, `REDIS_SSL` (`true` for Upstash TLS, `false` for internal Render Key Value; if omitted, the backend automatically falls back to MongoDB & in-memory rate limiting)
    - *(Optional)* `SAFE_BROWSING_ENABLED=true` and `SAFE_BROWSING_API_KEY` for Google Safe Browsing URL checks
 5. Click **Create Web Service** and copy your live backend URL once deployed.
 
