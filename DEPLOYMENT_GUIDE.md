@@ -20,10 +20,13 @@ The `BACKEND/` directory includes a multi-stage `Dockerfile` for Java 21 + Sprin
 4. Add the following **Environment Variables**:
    - `MONGO_URI`: Your MongoDB Atlas connection string
    - `JWT_SECRET`: A strong random string (at least 32 characters)
+   - `ANALYTICS_SALT`: A random string for salted SHA-256 IP hashing
    - `APP_URL`: Your Render service URL (e.g., `https://url-shortner-api.onrender.com`)
    - `FRONTEND_URL`: Your Vercel frontend URL (set after Step 3)
    - `COOKIE_SECURE`: `true`
    - `COOKIE_SAME_SITE`: `None` (required for cross-origin cookies between Vercel and Render)
+   - *(Optional)* `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD` (if using managed Redis / Upstash; if omitted, the backend automatically falls back to MongoDB & in-memory rate limiting)
+   - *(Optional)* `SAFE_BROWSING_ENABLED=true` and `SAFE_BROWSING_API_KEY` for Google Safe Browsing URL checks
 5. Click **Create Web Service** and copy your live backend URL once deployed.
 
 ## 3. Deploy Frontend (Vercel)
