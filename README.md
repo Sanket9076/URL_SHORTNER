@@ -1,106 +1,131 @@
 # URL Shortener
 
-A full-stack URL shortening application built with **React**, **Vite**, **Java 21**, **Spring Boot 3**, **Spring Security**, and **MongoDB**.
+A full-stack, production-ready URL shortener built with **Java 21**, **Spring Boot 3.4**, **Spring Security**, **MongoDB**, **Redis**, and **React 18 + Vite**.
 
-## Demo
+## Live Demo
+
+> **Live Demo (Placeholder)**
+> - **Frontend**: `https://your-app.vercel.app` *(deploy via Vercel — see [DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md))*
+> - **Backend API**: `https://your-api.onrender.com` *(deploy via Render Docker — see [DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md))*
 
 ![URL Shortener Demo](demo.webp)
 
-## Features
-- **User Authentication**: Sign up, login, and logout using BCrypt password hashing, Spring Security, and JWT tokens stored in `HttpOnly` cookies.
-- **URL Shortening**: Convert long URLs into 7-character short links anonymously, or create custom slugs when signed in.
-- **Atomic Click Analytics**: Every redirect (`GET /{shortCode}`) atomically increments click counts in MongoDB.
-- **Dashboard & Link Management**: View total clicks, active links, search/sort your links, copy short URLs, and delete links you own.
-- **Modern UI**: Responsive dark glassmorphism interface featuring 3D animated starfield background (Three.js) and Framer Motion animations.
+---
 
-## Tech Stack
-- **Frontend**: React 18, Vite, Tailwind CSS, Framer Motion, React Three Fiber, TanStack Router, TanStack Query, Redux Toolkit, Recharts
-- **Backend**: Java 21, Spring Boot 3.4, Spring Security, Spring Data MongoDB, Bean Validation, JJWT (`io.jsonwebtoken`)
-- **Database**: MongoDB
+## Architecture
 
-## Project Structure
-```text
-URL_SHORTNER/
-├── BACKEND/                  # Java 21 + Spring Boot 3 Maven project
-│   ├── src/main/java/com/urlshortener/
-│   ├── src/main/resources/application.yml
-│   ├── src/test/java/com/urlshortener/
-│   ├── Dockerfile
-│   ├── .env.example
-│   └── pom.xml
-├── FRONTEND/                 # React 18 + Vite application
-│   ├── src/
-│   ├── index.html
-│   ├── package.json
-│   └── vite.config.js
-├── DEPLOYMENT_GUIDE.md
-└── README.md
+```mermaid
+flowchart LR
+    Client["Client Browser / k6"] -->|HTTPS| Frontend["React 18 + Vite (Nginx / Vercel)"]
+    Client -->|"GET /{shortCode}"| Backend["Spring Boot 3.4 API"]
+    Frontend -->|"REST + HttpOnly JWT Cookie"| Backend
+
+    Backend -->|"1. Rate Limit + Cache Lookup"| Redis["Redis 7 (Cache, Rate Limit, Click Buffer)"]
+    Backend -->|"2. Cache Miss / Auth / CRUD"| Mongo["MongoDB 7 (users, short_urls, click_events)"]
+    Backend -->|"3. Async Click & Event Write"| AsyncPool["@Async clickTaskExecutor"]
+    AsyncPool -->|"HINCRBY url:clicks:buffer"| Redis
+    AsyncPool -->|"Save anonymized ClickEvent"| Mongo
+    Scheduler["@Scheduled Flush (10s)"] -->|"Batch $inc clicks"| Mongo
+    Backend -.->|"Optional threat check"| SafeBrowsing["Google Safe Browsing API"]
 ```
 
-## Getting Started
+---
 
-### Prerequisites
-- **Java 21** (JDK 21 or newer)
-- **Apache Maven 3.9+**
-- **MongoDB** (running locally on `mongodb://localhost:27017/url-shortner` or via MongoDB Atlas)
+## Features
 
-### Running Locally
+- **JWT Authentication**: Register, login, logout, and session inspection (`/api/auth/me`) using BCrypt password hashing and `HttpOnly` JWT cookies.
+- **URL Shortening & Custom Slugs**: Anonymous 7-character Base62 code generation and authenticated custom slugs (`3-32` chars, reserved-route protection).
+- **Redis Caching & Async Click Counting**: Sub-millisecond cached redirects (`url:dest:{shortCode}`) with automatic invalidation on edit/delete and `@Async` + `@Scheduled` buffered click persistence.
+- **Rate Limiting & Abuse Protection**: Redis-backed per-IP and per-user rate limiting (`HTTP 429` + `Retry-After`), strict URL validation (scheme allowlist, max length, localhost/private/CGNAT IP blocking), and optional Google Safe Browsing API integration.
+- **Richer Per-Link Analytics**: Stores anonymized `ClickEvent` records (SHA-256 salted IP hash, referrer host, country header, device type, browser, OS) and visualizes them per link with Recharts (`LineChart`, `PieChart`, `BarChart`) and date-range filters.
+- **Advanced Link Controls**: Optional expiry timestamp and max-click cap (`HTTP 410 Gone` page), optional BCrypt password-protected links (`/{shortCode}/unlock`), PNG QR code generation & download (`/api/urls/{id}/qr`), and destination URL editing (`PATCH /api/urls/{id}`).
 
-1. **Clone the repository:**
-   ```bash
-   git clone https://github.com/Sanket9076/URL_SHORTNER.git
-   cd URL_SHORTNER
-   ```
+---
 
-2. **Configure environment variables (optional for local defaults):**
-   Copy `BACKEND/.env.example` or export environment variables:
-   - `MONGO_URI` (default: `mongodb://localhost:27017/url-shortner`)
-   - `APP_URL` (default: `http://localhost:8080`)
-   - `FRONTEND_URL` (optional extra CORS origin)
-   - `JWT_SECRET` (use a strong 32+ character secret in production)
+## Design Decisions
 
-3. **Start the Spring Boot Backend (Default Port: `8080`):**
-   ```bash
-   cd BACKEND
-   mvn spring-boot:run
-   ```
+### Why Redis?
+Redirect traffic is overwhelmingly read-heavy (`GET /{shortCode}`). Caching `shortCode -> destinationUrl` in Redis keeps hot redirects off MongoDB, while Redis's atomic `INCR` + `EXPIRE` primitives let multiple stateless backend replicas share consistent rate-limit counters. When Redis is unavailable, `UrlCacheService`, `ClickCounterService`, and `RateLimitService` degrade gracefully to MongoDB / local buckets so the service stays available.
 
-4. **Start the Frontend Application (Default Port: `5173`):**
-   ```bash
-   cd FRONTEND
-   npm install
-   npm run dev
-   ```
+### Why Async Click Counting?
+Updating MongoDB synchronously on every redirect adds write-lock contention and slows down `302` responses. Instead, `ClickCounterService.recordClick` runs on a dedicated `@Async("clickTaskExecutor")` pool and increments a Redis hash (`url:clicks:buffer`). Every 10 seconds (`CLICK_FLUSH_INTERVAL_MS`), `flushBufferedClicks()` persists deltas to MongoDB and atomically subtracts *only* the flushed delta (`HINCRBY -delta`), preserving concurrent clicks that arrive mid-flush. `GET /api/user/urls` merges buffered Redis counts with MongoDB counts so the dashboard stays accurate in real time.
 
-5. Open your browser and navigate to `http://localhost:5173`.
+### How Rate Limiting Works
+`RateLimitFilter` executes right after `JwtAuthenticationFilter` (so authenticated `UserPrincipal` IDs are already resolved):
+- **`POST /api/create`**: Enforces both a per-IP and per-user window (`RATE_LIMIT_CREATE_CAPACITY` / `RATE_LIMIT_CREATE_WINDOW_SECONDS`, default `20` per `60s`).
+- **`POST /api/auth/login` & `/api/auth/register`**: Enforces a per-IP window (`RATE_LIMIT_AUTH_CAPACITY` / `RATE_LIMIT_AUTH_WINDOW_SECONDS`, default `10` per `60s`).
+- Exceeding a limit immediately returns `HTTP 429 Too Many Requests` with a `Retry-After` header.
 
-## API Endpoints
+---
+
+## API Reference
 
 | Method | Endpoint | Auth | Description |
 | --- | --- | --- | --- |
-| `POST` | `/api/auth/register` | Public | Register a new user and set JWT `HttpOnly` cookie |
-| `POST` | `/api/auth/login` | Public | Authenticate user and set JWT `HttpOnly` cookie |
-| `POST` | `/api/auth/logout` | Public | Clear authentication cookie |
-| `GET` | `/api/auth/me` | Required | Get the currently authenticated user |
-| `POST` | `/api/create` | Optional | Create a short URL (custom `slug` requires authentication) |
-| `GET` | `/api/user/urls` | Required | List all short URLs owned by the signed-in user |
-| `DELETE` | `/api/urls/{id}` | Required | Delete a short URL owned by the signed-in user |
-| `GET` | `/{shortCode}` | Public | Increment click count and `302` redirect to destination URL |
+| `POST` | `/api/auth/register` | Public | Register user, hash password with BCrypt, set `accessToken` cookie |
+| `POST` | `/api/auth/login` | Public | Verify credentials and set `accessToken` cookie |
+| `POST` | `/api/auth/logout` | Public | Clear `accessToken` cookie |
+| `GET` | `/api/auth/me` | Required | Return current authenticated user |
+| `POST` | `/api/create` | Optional | Shorten URL (custom `slug`, `expiresAt`, `maxClicks`, `password` require auth) |
+| `GET` | `/api/user/urls` | Required | List user's shortened links with live click counts |
+| `PATCH` | `/api/urls/{id}` | Required | Update destination URL (owner only, evicts Redis cache) |
+| `DELETE` | `/api/urls/{id}` | Required | Delete link (owner only, evicts Redis cache & buffer) |
+| `GET` | `/api/urls/{id}/qr` | Required | Download PNG QR code for the short link (`size` query param supported) |
+| `GET` | `/api/urls/{id}/analytics` | Required | Aggregated clicks over time, referrers, countries, devices, browsers, OS |
+| `GET` | `/{shortCode}` | Public | Resolve short link (`302` redirect, `410` expired, or `200` password prompt) |
+| `POST` | `/{shortCode}/unlock` | Public | Verify link password and `302` redirect |
 
-## Running Tests
-```bash
-cd BACKEND
-mvn test
-```
+---
+
+## Running with Docker Compose
+
+1. Copy the environment template and set a strong `JWT_SECRET` and `ANALYTICS_SALT`:
+   ```bash
+   cp .env.example .env
+   ```
+2. Start MongoDB, Redis, Spring Boot backend, and React/Nginx frontend:
+   ```bash
+   docker compose up --build
+   ```
+3. Open `http://localhost:5173` (Frontend) and `http://localhost:8080` (Backend).
+
+### Running Locally Without Docker
+- **Backend** (requires Java 21, Maven 3.9+, MongoDB, and optionally Redis):
+  ```bash
+  cd BACKEND
+  mvn spring-boot:run
+  ```
+- **Frontend**:
+  ```bash
+  cd FRONTEND
+  npm install
+  npm run dev
+  ```
+- **Tests**:
+  ```bash
+  cd BACKEND
+  mvn test
+  ```
+
+---
 
 ## Load Testing (`k6`) — With vs. Without Redis
 
-Run the redirect benchmark against a running backend (`http://localhost:8080`):
+Run the included k6 script against a running backend:
 ```bash
 k6 run k6/redirect-test.js
 ```
 
-| Mode | Lookup Path | Click Write Path | Expected Latency & Bottleneck |
+| Configuration | Redirect Lookup Path | Click Write Path | Performance Characteristics |
 | --- | --- | --- | --- |
-| **Without Redis** (MongoDB-only fallback) | Every `GET /{shortCode}` queries MongoDB (`short_urls.short_url`) | Synchronous MongoDB `updateFirst` per click | Higher p95/p99 latency under 100+ VUs due to per-request MongoDB read + write lock contention |
-| **With Redis + Async Counting** | Sub-millisecond Redis `GET url:dest:{shortCode}` on cache hit | Non-blocking `@Async` `HINCRBY` in Redis, flushed to MongoDB every 10s | Consistently low p95 latency and higher throughput because MongoDB is off the hot redirect path |
+| **Without Redis** (MongoDB-only fallback) | Synchronous MongoDB query on `short_urls.short_url` per request | Synchronous MongoDB `updateFirst` per click | Higher p95/p99 latency under 100+ VUs due to per-request DB round-trips and write contention |
+| **With Redis + Async Counting** | In-memory Redis `GET url:dest:{shortCode}` on cache hit | Non-blocking `@Async` Redis `HINCRBY`, batch-flushed every 10s | Sub-50ms p95 redirect target with MongoDB isolated from the hot read/write path |
+
+---
+
+## How I'd Scale This
+
+1. **Database Sharding**: Shard MongoDB `short_urls` by hashed `short_url` for uniform key distribution on redirect lookups, and shard `click_events` on `{ short_code: 1, timestamp: 1 }` with a TTL index for automatic raw-event retention.
+2. **Read Replicas & Redis Cluster**: Route `GET /api/user/urls` and `/api/urls/{id}/analytics` queries to MongoDB secondary read replicas, and move Redis to a clustered/replicated topology so cache + rate-limit state scales horizontally.
+3. **CDN / Edge Redirects**: Push public, unrestricted `shortCode -> destinationUrl` mappings to an edge KV store (e.g., Cloudflare Workers / CloudFront Functions) so `302` redirects terminate at the nearest PoP in single-digit milliseconds.
+4. **Event Streaming for Analytics**: Replace in-process `@Async` `ClickEvent` writes with a durable message queue (Kafka / SQS) feeding a batch consumer or OLAP store (ClickHouse) for high-volume click telemetry.
