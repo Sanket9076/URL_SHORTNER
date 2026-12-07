@@ -17,6 +17,7 @@ public class AppProperties {
     private long cacheTtlSeconds = 3600L;
     private long clickFlushIntervalMs = 10_000L;
     private int urlMaxLength = 2048;
+    private String analyticsSalt = "dev-analytics-salt-change-in-prod";
     private RateLimit rateLimit = new RateLimit();
     private SafeBrowsing safeBrowsing = new SafeBrowsing();
 
@@ -90,6 +91,14 @@ public class AppProperties {
 
     public void setUrlMaxLength(int urlMaxLength) {
         this.urlMaxLength = urlMaxLength;
+    }
+
+    public String getAnalyticsSalt() {
+        return analyticsSalt;
+    }
+
+    public void setAnalyticsSalt(String analyticsSalt) {
+        this.analyticsSalt = analyticsSalt;
     }
 
     public RateLimit getRateLimit() {

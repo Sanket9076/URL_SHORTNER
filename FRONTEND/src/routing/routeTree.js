@@ -1,18 +1,19 @@
-import { createRootRoute } from "@tanstack/react-router"
-import { homePageRoute } from "./homepage"
-import { authRoute } from "./auth.route"
-import { dasboardRoute } from "./dashboard"
-import { linksRoute } from "./links"
-import RootLayout from "../RootLayout"
+import { createRootRoute } from "@tanstack/react-router";
+import { homePageRoute } from "./homepage";
+import { authRoute } from "./auth.route";
+import { dasboardRoute } from "./dashboard";
+import { linksRoute } from "./links";
+import { analyticsRoute } from "./analytics";
+import RootLayout from "../RootLayout";
 
 export const rootRoute = createRootRoute({
-    component: RootLayout
-})
+  component: RootLayout,
+});
 
 export const routeTree = rootRoute.addChildren([
-    homePageRoute, 
-    authRoute, 
-    dasboardRoute,
-    linksRoute
-])
-
+  homePageRoute,
+  authRoute,
+  dasboardRoute,
+  linksRoute,
+  analyticsRoute,
+]);

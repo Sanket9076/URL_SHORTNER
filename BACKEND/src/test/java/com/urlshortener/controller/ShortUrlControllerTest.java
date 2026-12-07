@@ -4,6 +4,7 @@ import com.urlshortener.config.AppProperties;
 import com.urlshortener.config.SecurityConfig;
 import com.urlshortener.dto.CreateShortUrlResponse;
 import com.urlshortener.dto.ShortUrlResponse;
+import com.urlshortener.dto.UrlAnalyticsResponse;
 import com.urlshortener.exception.ResourceNotFoundException;
 import com.urlshortener.model.User;
 import com.urlshortener.repository.UserRepository;
@@ -11,6 +12,7 @@ import com.urlshortener.security.JwtAuthenticationFilter;
 import com.urlshortener.security.JwtService;
 import com.urlshortener.security.RateLimitFilter;
 import com.urlshortener.security.RateLimitService;
+import com.urlshortener.service.AnalyticsService;
 import com.urlshortener.service.ShortUrlService;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
@@ -48,6 +50,9 @@ class ShortUrlControllerTest {
 
     @MockitoBean
     private ShortUrlService shortUrlService;
+
+    @MockitoBean
+    private AnalyticsService analyticsService;
 
     @MockitoBean
     private UserRepository userRepository;
@@ -132,5 +137,33 @@ class ShortUrlControllerTest {
         mockMvc.perform(get("/unknown"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.message").value("Short URL not found"));
+    }
+
+    @Test
+    void getUrlAnalyticsReturnsAggregatedDataForOwner() throws Exception {
+        User user = new User("Alice", "alice@example.com", "hashed");
+        user.setId("u1");
+        when(userRepository.findById("u1")).thenReturn(Optional.of(user));
+        when(analyticsService.getUrlAnalytics("id1", "u1", null, null, 30))
+                .thenReturn(new UrlAnalyticsResponse(
+                        "id1",
+                        "abc1234",
+                        "https://example.com",
+                        3L,
+                        List.of(new UrlAnalyticsResponse.DailyClickCount("2026-12-07", 3L)),
+                        List.of(new UrlAnalyticsResponse.CategoryCount("Direct", 3L)),
+                        List.of(new UrlAnalyticsResponse.CategoryCount("IN", 3L)),
+                        List.of(new UrlAnalyticsResponse.CategoryCount("Desktop", 3L)),
+                        List.of(new UrlAnalyticsResponse.CategoryCount("Chrome", 3L)),
+                        List.of(new UrlAnalyticsResponse.CategoryCount("Windows", 3L))
+                ));
+
+        String token = jwtService.generateToken("u1");
+
+        mockMvc.perform(get("/api/urls/id1/analytics?days=30")
+                        .cookie(new Cookie("accessToken", token)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalClicks").value(3))
+                .andExpect(jsonPath("$.devices[0].name").value("Desktop"));
     }
 }

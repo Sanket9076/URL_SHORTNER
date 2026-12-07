@@ -7,6 +7,7 @@ import {
   Globe,
   Copy,
   Check,
+  BarChart2,
   LayoutGrid,
   Link2,
   Plus,
@@ -128,6 +129,23 @@ const RecentActivityItem = ({ item, onCopy, copiedId }) => {
           </span>
           <span style={{ fontWeight: 800 }}>{item.clicks}</span>
         </div>
+        <Link
+          to="/links/$id/analytics"
+          params={{ id: item.id }}
+          title="View analytics"
+          style={{
+            background: "rgba(157, 78, 221, 0.12)",
+            border: "none",
+            padding: "0.5rem",
+            borderRadius: "8px",
+            cursor: "pointer",
+            color: "var(--accent-purple)",
+            display: "flex",
+            alignItems: "center",
+          }}
+        >
+          <BarChart2 size={14} />
+        </Link>
         <button
           type="button"
           onClick={() => onCopy(fullShort, item.id)}

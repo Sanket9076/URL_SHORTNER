@@ -8,11 +8,12 @@ import {
   Copy,
   Check,
   ExternalLink,
+  BarChart2,
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { getAllUserUrls } from "../api/user.api";
 import { deleteShortUrl } from "../api/shortUrl.api";
 import { API_URL } from "../utils/axiosInstance";
@@ -115,6 +116,24 @@ const LinkCard = ({ item, delay, onCopy, onDelete, copiedId, deletingId }) => {
           </span>
         </div>
         <div style={{ display: "flex", gap: "0.5rem" }}>
+          <Link
+            to="/links/$id/analytics"
+            params={{ id: item.id }}
+            title="View analytics"
+            style={{
+              background: "rgba(157, 78, 221, 0.12)",
+              border: "none",
+              padding: "0.75rem",
+              borderRadius: "8px",
+              cursor: "pointer",
+              color: "var(--accent-purple)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <BarChart2 size={16} />
+          </Link>
           <button
             type="button"
             onClick={() => onCopy(fullShortUrl, item.id)}

@@ -23,6 +23,7 @@ app:
   cache-ttl-seconds: ${CACHE_TTL_SECONDS:3600}
   click-flush-interval-ms: ${CLICK_FLUSH_INTERVAL_MS:10000}
   url-max-length: ${URL_MAX_LENGTH:2048}
+  analytics-salt: ${ANALYTICS_SALT:dev-analytics-salt-change-in-prod}
   rate-limit:
     enabled: ${RATE_LIMIT_ENABLED:true}
     create-capacity: ${RATE_LIMIT_CREATE_CAPACITY:20}
