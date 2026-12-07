@@ -4,9 +4,8 @@ A full-stack, production-ready URL shortener built with **Java 21**, **Spring Bo
 
 ## Live Demo
 
-> **Live Demo (Placeholder)**
-> - **Frontend**: `https://your-app.vercel.app` *(deploy via Vercel — see [DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md))*
-> - **Backend API**: `https://your-api.onrender.com` *(deploy via Render Docker — see [DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md))*
+- **Frontend (Vercel)**: https://url-shortner-one-lime.vercel.app
+- **Backend API (Render)**: https://url-shortner-a56r.onrender.com
 
 ![URL Shortener Demo](demo.webp)
 
