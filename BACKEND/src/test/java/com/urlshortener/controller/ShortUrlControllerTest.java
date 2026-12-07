@@ -9,6 +9,8 @@ import com.urlshortener.model.User;
 import com.urlshortener.repository.UserRepository;
 import com.urlshortener.security.JwtAuthenticationFilter;
 import com.urlshortener.security.JwtService;
+import com.urlshortener.security.RateLimitFilter;
+import com.urlshortener.security.RateLimitService;
 import com.urlshortener.service.ShortUrlService;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
@@ -34,7 +36,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest({ShortUrlController.class, RedirectController.class})
-@Import({SecurityConfig.class, JwtService.class, JwtAuthenticationFilter.class})
+@Import({SecurityConfig.class, JwtService.class, JwtAuthenticationFilter.class, RateLimitFilter.class})
 @EnableConfigurationProperties(AppProperties.class)
 class ShortUrlControllerTest {
 
@@ -49,6 +51,30 @@ class ShortUrlControllerTest {
 
     @MockitoBean
     private UserRepository userRepository;
+
+    @MockitoBean
+    private RateLimitService rateLimitService;
+
+    @org.junit.jupiter.api.BeforeEach
+    void allowRateLimitsByDefault() {
+        when(rateLimitService.tryConsume(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyLong()))
+                .thenReturn(new RateLimitService.RateLimitDecision(true, 0L));
+    }
+
+    @Test
+    void createShortUrlReturns429WithRetryAfterWhenRateLimited() throws Exception {
+        when(rateLimitService.tryConsume(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyLong()))
+                .thenReturn(new RateLimitService.RateLimitDecision(false, 45L));
+
+        mockMvc.perform(post("/api/create")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"url":"https://example.com"}
+                                """))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().string("Retry-After", "45"))
+                .andExpect(jsonPath("$.success").value(false));
+    }
 
     @Test
     void createShortUrlAllowsAnonymousRequests() throws Exception {

@@ -8,6 +8,8 @@ import com.urlshortener.model.User;
 import com.urlshortener.repository.UserRepository;
 import com.urlshortener.security.JwtAuthenticationFilter;
 import com.urlshortener.security.JwtService;
+import com.urlshortener.security.RateLimitFilter;
+import com.urlshortener.security.RateLimitService;
 import com.urlshortener.service.AuthService;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
@@ -31,7 +33,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(AuthController.class)
-@Import({SecurityConfig.class, JwtService.class, JwtAuthenticationFilter.class})
+@Import({SecurityConfig.class, JwtService.class, JwtAuthenticationFilter.class, RateLimitFilter.class})
 @EnableConfigurationProperties(AppProperties.class)
 class AuthControllerTest {
 
@@ -46,6 +48,15 @@ class AuthControllerTest {
 
     @MockitoBean
     private UserRepository userRepository;
+
+    @MockitoBean
+    private RateLimitService rateLimitService;
+
+    @org.junit.jupiter.api.BeforeEach
+    void allowRateLimitsByDefault() {
+        when(rateLimitService.tryConsume(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyLong()))
+                .thenReturn(new RateLimitService.RateLimitDecision(true, 0L));
+    }
 
     @Test
     void registerReturnsCookieAndUserPayload() throws Exception {

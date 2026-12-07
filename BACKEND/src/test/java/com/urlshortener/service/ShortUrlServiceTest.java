@@ -46,10 +46,12 @@ class ShortUrlServiceTest {
     void setUp() {
         AppProperties properties = new AppProperties();
         properties.setBaseUrl("http://localhost:8080/");
+        UrlValidationService urlValidationService = new UrlValidationService(properties);
         shortUrlService = new ShortUrlService(
                 shortUrlRepository,
                 urlCacheService,
                 clickCounterService,
+                urlValidationService,
                 properties
         );
     }

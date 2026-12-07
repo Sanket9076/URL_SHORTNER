@@ -12,8 +12,6 @@ import com.urlshortener.model.ShortUrl;
 import com.urlshortener.repository.ShortUrlRepository;
 import org.springframework.stereotype.Service;
 
-import java.net.URI;
-import java.net.URISyntaxException;
 import java.security.SecureRandom;
 import java.util.List;
 import java.util.Locale;
@@ -39,6 +37,7 @@ public class ShortUrlService {
     private final ShortUrlRepository shortUrlRepository;
     private final UrlCacheService urlCacheService;
     private final ClickCounterService clickCounterService;
+    private final UrlValidationService urlValidationService;
     private final AppProperties appProperties;
     private final SecureRandom secureRandom = new SecureRandom();
 
@@ -46,16 +45,18 @@ public class ShortUrlService {
             ShortUrlRepository shortUrlRepository,
             UrlCacheService urlCacheService,
             ClickCounterService clickCounterService,
+            UrlValidationService urlValidationService,
             AppProperties appProperties
     ) {
         this.shortUrlRepository = shortUrlRepository;
         this.urlCacheService = urlCacheService;
         this.clickCounterService = clickCounterService;
+        this.urlValidationService = urlValidationService;
         this.appProperties = appProperties;
     }
 
     public CreateShortUrlResponse createShortUrl(String rawUrl, String rawSlug, String userId) {
-        String validUrl = validateDestinationUrl(rawUrl);
+        String validUrl = urlValidationService.validateAndNormalize(rawUrl);
         String shortCode = resolveShortCode(rawSlug, userId);
 
         ShortUrl entity = new ShortUrl(validUrl, shortCode, userId);
@@ -144,26 +145,6 @@ public class ShortUrlService {
             sb.append(ALPHABET.charAt(secureRandom.nextInt(ALPHABET.length())));
         }
         return sb.toString();
-    }
-
-    private String validateDestinationUrl(String rawUrl) {
-        if (rawUrl == null || rawUrl.isBlank()) {
-            throw new BadRequestException("URL is required");
-        }
-        String trimmed = rawUrl.trim();
-        try {
-            URI uri = new URI(trimmed);
-            String scheme = uri.getScheme();
-            if (scheme == null
-                    || (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme))
-                    || uri.getHost() == null
-                    || uri.getHost().isBlank()) {
-                throw new BadRequestException("Please provide a valid http:// or https:// URL");
-            }
-            return trimmed;
-        } catch (URISyntaxException ex) {
-            throw new BadRequestException("Please provide a valid http:// or https:// URL");
-        }
     }
 
     private String buildFullShortUrl(String shortCode) {

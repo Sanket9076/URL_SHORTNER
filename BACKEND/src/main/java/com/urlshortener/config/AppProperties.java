@@ -16,6 +16,9 @@ public class AppProperties {
     private String cookieSameSite = "Lax";
     private long cacheTtlSeconds = 3600L;
     private long clickFlushIntervalMs = 10_000L;
+    private int urlMaxLength = 2048;
+    private RateLimit rateLimit = new RateLimit();
+    private SafeBrowsing safeBrowsing = new SafeBrowsing();
 
     public String getBaseUrl() {
         return baseUrl;
@@ -79,5 +82,107 @@ public class AppProperties {
 
     public void setClickFlushIntervalMs(long clickFlushIntervalMs) {
         this.clickFlushIntervalMs = clickFlushIntervalMs;
+    }
+
+    public int getUrlMaxLength() {
+        return urlMaxLength;
+    }
+
+    public void setUrlMaxLength(int urlMaxLength) {
+        this.urlMaxLength = urlMaxLength;
+    }
+
+    public RateLimit getRateLimit() {
+        return rateLimit;
+    }
+
+    public void setRateLimit(RateLimit rateLimit) {
+        this.rateLimit = rateLimit;
+    }
+
+    public SafeBrowsing getSafeBrowsing() {
+        return safeBrowsing;
+    }
+
+    public void setSafeBrowsing(SafeBrowsing safeBrowsing) {
+        this.safeBrowsing = safeBrowsing;
+    }
+
+    public static class RateLimit {
+        private boolean enabled = true;
+        private long createCapacity = 20L;
+        private long createWindowSeconds = 60L;
+        private long authCapacity = 10L;
+        private long authWindowSeconds = 60L;
+
+        public boolean isEnabled() {
+            return enabled;
+        }
+
+        public void setEnabled(boolean enabled) {
+            this.enabled = enabled;
+        }
+
+        public long getCreateCapacity() {
+            return createCapacity;
+        }
+
+        public void setCreateCapacity(long createCapacity) {
+            this.createCapacity = createCapacity;
+        }
+
+        public long getCreateWindowSeconds() {
+            return createWindowSeconds;
+        }
+
+        public void setCreateWindowSeconds(long createWindowSeconds) {
+            this.createWindowSeconds = createWindowSeconds;
+        }
+
+        public long getAuthCapacity() {
+            return authCapacity;
+        }
+
+        public void setAuthCapacity(long authCapacity) {
+            this.authCapacity = authCapacity;
+        }
+
+        public long getAuthWindowSeconds() {
+            return authWindowSeconds;
+        }
+
+        public void setAuthWindowSeconds(long authWindowSeconds) {
+            this.authWindowSeconds = authWindowSeconds;
+        }
+    }
+
+    public static class SafeBrowsing {
+        private boolean enabled = false;
+        private String apiKey = "";
+        private String endpoint = "https://safebrowsing.googleapis.com/v4/threatMatches:find";
+
+        public boolean isEnabled() {
+            return enabled;
+        }
+
+        public void setEnabled(boolean enabled) {
+            this.enabled = enabled;
+        }
+
+        public String getApiKey() {
+            return apiKey;
+        }
+
+        public void setApiKey(String apiKey) {
+            this.apiKey = apiKey;
+        }
+
+        public String getEndpoint() {
+            return endpoint;
+        }
+
+        public void setEndpoint(String endpoint) {
+            this.endpoint = endpoint;
+        }
     }
 }
