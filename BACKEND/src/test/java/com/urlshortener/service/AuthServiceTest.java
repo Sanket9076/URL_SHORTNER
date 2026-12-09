@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
@@ -66,6 +67,12 @@ class AuthServiceTest {
 
         assertThatThrownBy(() ->
                 authService.register(new RegisterRequest("Alice", "alice@example.com", "secret123")))
+                .isInstanceOf(ConflictException.class);
+
+        when(userRepository.existsByEmail("race@example.com")).thenReturn(false);
+        when(userRepository.save(any(User.class))).thenThrow(new DuplicateKeyException("dup"));
+        assertThatThrownBy(() ->
+                authService.register(new RegisterRequest("Race", "race@example.com", "secret123")))
                 .isInstanceOf(ConflictException.class);
     }
 

@@ -60,8 +60,12 @@ public class AnalyticsService {
         String referrer = normalizeReferrer(metadata.referrer());
         String country = normalizeCountry(metadata.country());
         String ipHash = hashIp(metadata.clientIp(), appProperties.getAnalyticsSalt());
+        String urlId = shortUrlRepository.findByShortUrl(shortCode)
+                .map(ShortUrl::getId)
+                .orElse(null);
 
         ClickEvent event = new ClickEvent(
+                urlId,
                 shortCode,
                 Instant.now(),
                 referrer,

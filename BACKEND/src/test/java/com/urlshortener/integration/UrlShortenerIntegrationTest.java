@@ -2,6 +2,11 @@ package com.urlshortener.integration;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.urlshortener.model.ClickEvent;
+import com.urlshortener.model.ShortUrl;
+import com.urlshortener.model.User;
+import com.urlshortener.repository.ShortUrlRepository;
+import com.urlshortener.repository.UserRepository;
 import com.urlshortener.service.ClickCounterService;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
@@ -9,6 +14,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.index.IndexInfo;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -23,6 +31,7 @@ import org.testcontainers.utility.DockerImageName;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -68,6 +77,15 @@ class UrlShortenerIntegrationTest {
 
     @Autowired
     private ClickCounterService clickCounterService;
+
+    @Autowired
+    private MongoTemplate mongoTemplate;
+
+    @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private ShortUrlRepository shortUrlRepository;
 
     @Test
     void cachesRedirectInvalidatesOnEditAndFlushesAnalytics() throws Exception {
@@ -154,6 +172,56 @@ class UrlShortenerIntegrationTest {
                 assertThat(res.getResponse().getHeader("Retry-After")).isNotBlank();
             }
         }
+    }
+
+    @Test
+    void startupIndexesAreCreatedAndDuplicatesAreRejected() throws Exception {
+        List<IndexInfo> userIndexes = mongoTemplate.indexOps(User.class).getIndexInfo();
+        assertThat(userIndexes).anyMatch(idx ->
+                idx.isUnique() && idx.getIndexFields().stream().anyMatch(f -> "email".equals(f.getKey())));
+
+        List<IndexInfo> urlIndexes = mongoTemplate.indexOps(ShortUrl.class).getIndexInfo();
+        assertThat(urlIndexes).anyMatch(idx ->
+                idx.isUnique() && idx.getIndexFields().stream().anyMatch(f -> "short_url".equals(f.getKey())));
+
+        List<IndexInfo> clickIndexes = mongoTemplate.indexOps(ClickEvent.class).getIndexInfo();
+        assertThat(clickIndexes).anyMatch(idx ->
+                idx.getIndexFields().size() == 2
+                        && "url_id".equals(idx.getIndexFields().get(0).getKey())
+                        && "timestamp".equals(idx.getIndexFields().get(1).getKey()));
+
+        Cookie authCookie = registerAndGetCookie("dup-check@example.com");
+
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Dup","email":"dup-check@example.com","password":"password123"}
+                                """))
+                .andExpect(status().isConflict());
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                        userRepository.save(new User("RawDup", "dup-check@example.com", "hashed")))
+                .isInstanceOf(DuplicateKeyException.class);
+
+        mockMvc.perform(post("/api/create")
+                        .cookie(authCookie)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"url":"https://example.com/1","slug":"dup-slug"}
+                                """))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/create")
+                        .cookie(authCookie)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"url":"https://example.com/2","slug":"dup-slug"}
+                                """))
+                .andExpect(status().isConflict());
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                        shortUrlRepository.save(new ShortUrl("https://example.com/3", "dup-slug", "u1")))
+                .isInstanceOf(DuplicateKeyException.class);
     }
 
     private Cookie registerAndGetCookie(String email) throws Exception {

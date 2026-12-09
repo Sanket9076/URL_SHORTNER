@@ -11,6 +11,7 @@ import com.urlshortener.exception.ResourceNotFoundException;
 import com.urlshortener.exception.UnauthorizedException;
 import com.urlshortener.model.ShortUrl;
 import com.urlshortener.repository.ShortUrlRepository;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -68,7 +69,6 @@ public class ShortUrlService {
 
     public CreateShortUrlResponse createShortUrl(CreateShortUrlRequest request, String userId) {
         String validUrl = urlValidationService.validateAndNormalize(request.url());
-        String shortCode = resolveShortCode(request.slug(), userId);
 
         if (request.expiresAt() != null && !request.expiresAt().isAfter(Instant.now())) {
             throw new BadRequestException("Expiry date must be in the future");
@@ -77,25 +77,46 @@ public class ShortUrlService {
             throw new BadRequestException("Max clicks must be at least 1");
         }
 
-        ShortUrl entity = new ShortUrl(validUrl, shortCode, userId);
-        entity.setExpiresAt(request.expiresAt());
-        entity.setMaxClicks(request.maxClicks());
-        if (request.password() != null && !request.password().isBlank()) {
-            entity.setPasswordHash(passwordEncoder.encode(request.password()));
-        }
-
-        shortUrlRepository.save(entity);
+        boolean hasCustomSlug = request.slug() != null && !request.slug().isBlank();
+        ShortUrl saved = saveWithCollisionRetry(request, validUrl, userId, hasCustomSlug);
 
         // Only cache unrestricted links directly so expiry, max-clicks, and password checks always run.
-        if (!entity.hasRestrictions()) {
-            urlCacheService.cacheDestination(shortCode, validUrl);
+        if (!saved.hasRestrictions()) {
+            urlCacheService.cacheDestination(saved.getShortUrl(), validUrl);
         }
 
         return new CreateShortUrlResponse(
-                buildFullShortUrl(shortCode),
-                shortCode,
+                buildFullShortUrl(saved.getShortUrl()),
+                saved.getShortUrl(),
                 validUrl
         );
+    }
+
+    private ShortUrl saveWithCollisionRetry(
+            CreateShortUrlRequest request,
+            String validUrl,
+            String userId,
+            boolean hasCustomSlug
+    ) {
+        int attempts = hasCustomSlug ? 1 : MAX_GENERATION_ATTEMPTS;
+        for (int attempt = 0; attempt < attempts; attempt++) {
+            String shortCode = resolveShortCode(request.slug(), userId);
+            ShortUrl entity = new ShortUrl(validUrl, shortCode, userId);
+            entity.setExpiresAt(request.expiresAt());
+            entity.setMaxClicks(request.maxClicks());
+            if (request.password() != null && !request.password().isBlank()) {
+                entity.setPasswordHash(passwordEncoder.encode(request.password()));
+            }
+            try {
+                shortUrlRepository.save(entity);
+                return entity;
+            } catch (DuplicateKeyException ex) {
+                if (hasCustomSlug) {
+                    throw new ConflictException("This custom URL already exists");
+                }
+            }
+        }
+        throw new IllegalStateException("Unable to generate unique short URL code after retries");
     }
 
     public String resolveAndIncrementClicks(String shortCode) {

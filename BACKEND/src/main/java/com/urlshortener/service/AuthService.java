@@ -11,6 +11,7 @@ import com.urlshortener.model.User;
 import com.urlshortener.repository.UserRepository;
 import com.urlshortener.security.JwtAuthenticationFilter;
 import com.urlshortener.security.JwtService;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.ResponseCookie;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -52,7 +53,12 @@ public class AuthService {
                 normalizedEmail,
                 passwordEncoder.encode(request.password())
         );
-        User saved = userRepository.save(user);
+        User saved;
+        try {
+            saved = userRepository.save(user);
+        } catch (DuplicateKeyException ex) {
+            throw new ConflictException("User already exists");
+        }
         String token = jwtService.generateToken(saved.getId());
         return new AuthResult(token, new AuthResponse("register success", UserResponse.from(saved)));
     }

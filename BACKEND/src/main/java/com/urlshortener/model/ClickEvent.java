@@ -18,6 +18,10 @@ public class ClickEvent {
     @Id
     private String id;
 
+    @Field("url_id")
+    @Indexed
+    private String urlId;
+
     @Field("short_code")
     @Indexed
     private String shortCode;
@@ -43,6 +47,7 @@ public class ClickEvent {
     }
 
     public ClickEvent(
+            String urlId,
             String shortCode,
             Instant timestamp,
             String referrer,
@@ -52,6 +57,7 @@ public class ClickEvent {
             String os,
             String ipHash
     ) {
+        this.urlId = urlId;
         this.shortCode = shortCode;
         this.timestamp = timestamp;
         this.referrer = referrer;
@@ -62,12 +68,33 @@ public class ClickEvent {
         this.ipHash = ipHash;
     }
 
+    public ClickEvent(
+            String shortCode,
+            Instant timestamp,
+            String referrer,
+            String country,
+            String deviceType,
+            String browser,
+            String os,
+            String ipHash
+    ) {
+        this(null, shortCode, timestamp, referrer, country, deviceType, browser, os, ipHash);
+    }
+
     public String getId() {
         return id;
     }
 
     public void setId(String id) {
         this.id = id;
+    }
+
+    public String getUrlId() {
+        return urlId;
+    }
+
+    public void setUrlId(String urlId) {
+        this.urlId = urlId;
     }
 
     public String getShortCode() {
