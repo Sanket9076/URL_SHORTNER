@@ -23,7 +23,9 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Configures stateless JWT security, CORS policies, and endpoint authorization rules.
@@ -91,19 +93,11 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration config = new CorsConfiguration();
-        List<String> origins = new ArrayList<>(List.of(
-                "http://localhost:5173",
-                "http://localhost:5174",
-                "http://localhost:5175"
-        ));
-        if (appProperties.getFrontendUrl() != null && !appProperties.getFrontendUrl().isBlank()) {
-            Arrays.stream(appProperties.getFrontendUrl().split(","))
-                    .map(String::trim)
-                    .filter(s -> !s.isEmpty())
-                    .forEach(origins::add);
-        }
+        Set<String> origins = new LinkedHashSet<>();
+        addOrigins(origins, appProperties.getCorsAllowedOrigins());
+        addOrigins(origins, appProperties.getFrontendUrl());
 
-        config.setAllowedOrigins(origins);
+        config.setAllowedOrigins(new ArrayList<>(origins));
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of("*"));
         config.setAllowCredentials(true);
@@ -111,5 +105,16 @@ public class SecurityConfig {
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", config);
         return source;
+    }
+
+    private static void addOrigins(Set<String> target, String rawOrigins) {
+        if (rawOrigins == null || rawOrigins.isBlank()) {
+            return;
+        }
+        Arrays.stream(rawOrigins.split(","))
+                .map(String::trim)
+                .map(origin -> origin.replaceAll("/+$", ""))
+                .filter(origin -> !origin.isEmpty())
+                .forEach(target::add);
     }
 }

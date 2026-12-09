@@ -10,6 +10,7 @@ public class AppProperties {
 
     private String baseUrl = "http://localhost:8080";
     private String frontendUrl = "";
+    private String corsAllowedOrigins = "http://localhost:5173,http://localhost:5174,http://localhost:5175";
     private String jwtSecret;
     private long jwtExpirationMs = 3_600_000L;
     private boolean cookieSecure = false;
@@ -37,6 +38,14 @@ public class AppProperties {
 
     public void setFrontendUrl(String frontendUrl) {
         this.frontendUrl = frontendUrl;
+    }
+
+    public String getCorsAllowedOrigins() {
+        return corsAllowedOrigins;
+    }
+
+    public void setCorsAllowedOrigins(String corsAllowedOrigins) {
+        this.corsAllowedOrigins = corsAllowedOrigins;
     }
 
     public String getJwtSecret() {
