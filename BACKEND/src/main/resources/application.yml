@@ -6,7 +6,7 @@ spring:
     name: url-shortener-backend
   data:
     mongodb:
-      uri: ${MONGO_URI:mongodb://localhost:27017/url-shortner}
+      uri: ${MONGO_URI:mongodb://localhost:27017/url-shortener}
       auto-index-creation: false
     redis:
       host: ${REDIS_HOST:localhost}
