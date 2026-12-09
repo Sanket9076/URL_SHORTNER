@@ -18,13 +18,15 @@ The `BACKEND/` directory includes a multi-stage `Dockerfile` for Java 21 + Sprin
    - **Root Directory**: `BACKEND`
    - **Language / Environment**: `Docker` (Render will automatically use `BACKEND/Dockerfile`)
 4. Add the following **Environment Variables**:
+   - `SPRING_PROFILES_ACTIVE`: `prod` (enables fail-fast secret checks and defaults cookies to `COOKIE_SECURE=true`, `COOKIE_SAME_SITE=None`)
    - `MONGO_URI`: Your MongoDB Atlas connection string
-   - `JWT_SECRET`: A strong random string (at least 32 characters)
-   - `ANALYTICS_SALT`: A random string for salted SHA-256 IP hashing
+   - `JWT_SECRET`: A strong random string (at least 32 bytes; startup fails in `prod` if left at a dev/example default)
+   - `ANALYTICS_SALT`: A random string (at least 16 bytes) for salted SHA-256 IP hashing (startup fails in `prod` if left at a dev/example default)
    - `APP_URL`: Your Render service URL (e.g., `https://url-shortner-api.onrender.com`)
    - `FRONTEND_URL`: Your Vercel frontend URL (set after Step 3)
-   - `COOKIE_SECURE`: `true`
-   - `COOKIE_SAME_SITE`: `None` (required for cross-origin cookies between Vercel and Render)
+   - `CORS_ALLOWED_ORIGINS`: Comma-separated allowed browser origins (e.g., `https://your-app.vercel.app`, or multiple Vercel preview/prod domains). Combined with `FRONTEND_URL` automatically; trailing slashes are stripped.
+   - `COOKIE_SECURE`: `true` (default in `prod` profile; required for `SameSite=None` over HTTPS)
+   - `COOKIE_SAME_SITE`: `None` (default in `prod` profile; required for cross-site cookies between Vercel and Render)
    - *(Optional)* `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`, `REDIS_SSL` (`true` for Upstash TLS, `false` for internal Render Key Value; if omitted, the backend automatically falls back to MongoDB & in-memory rate limiting)
    - *(Optional)* `SAFE_BROWSING_ENABLED=true` and `SAFE_BROWSING_API_KEY` for Google Safe Browsing URL checks
 5. Click **Create Web Service** and copy your live backend URL once deployed.
@@ -38,4 +40,4 @@ The `BACKEND/` directory includes a multi-stage `Dockerfile` for Java 21 + Sprin
 4. Click **Deploy** and copy your live Vercel URL.
 
 ## 4. Final CORS Sync
-Return to Render -> **Environment Variables**, set `FRONTEND_URL` to your exact Vercel origin (e.g., `https://your-app.vercel.app`), and redeploy/restart the backend service so CORS and cookies work cleanly in production.
+Return to Render -> **Environment Variables**, set `FRONTEND_URL` (and optionally `CORS_ALLOWED_ORIGINS` for multiple preview/custom origins) to your exact Vercel origin (e.g., `https://your-app.vercel.app`), and redeploy/restart the backend service so CORS and `SameSite=None; Secure` cookies work cleanly in production.

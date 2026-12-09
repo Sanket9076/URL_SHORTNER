@@ -6,7 +6,7 @@ spring:
     name: url-shortener-backend
   data:
     mongodb:
-      uri: ${MONGO_URI:mongodb://localhost:27017/url-shortner}
+      uri: ${MONGO_URI:mongodb://localhost:27017/url-shortener}
       auto-index-creation: false
     redis:
       host: ${REDIS_HOST:localhost}
@@ -18,13 +18,16 @@ spring:
 app:
   base-url: ${APP_URL:http://localhost:8080}
   frontend-url: ${FRONTEND_URL:}
+  cors-allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:5174,http://localhost:5175}
   jwt-secret: ${JWT_SECRET:dev-only-change-this-secret-key-at-least-32-bytes-long}
   jwt-expiration-ms: ${JWT_EXPIRATION_MS:3600000}
   cookie-secure: ${COOKIE_SECURE:false}
   cookie-same-site: ${COOKIE_SAME_SITE:Lax}
   cache-ttl-seconds: ${CACHE_TTL_SECONDS:3600}
   click-flush-interval-ms: ${CLICK_FLUSH_INTERVAL_MS:10000}
+  click-event-retention-days: ${CLICK_EVENT_RETENTION_DAYS:90}
   url-max-length: ${URL_MAX_LENGTH:2048}
+  trusted-proxy-count: ${TRUSTED_PROXY_COUNT:0}
   analytics-salt: ${ANALYTICS_SALT:dev-analytics-salt-change-in-prod}
   rate-limit:
     enabled: ${RATE_LIMIT_ENABLED:true}
@@ -32,7 +35,21 @@ app:
     create-window-seconds: ${RATE_LIMIT_CREATE_WINDOW_SECONDS:60}
     auth-capacity: ${RATE_LIMIT_AUTH_CAPACITY:10}
     auth-window-seconds: ${RATE_LIMIT_AUTH_WINDOW_SECONDS:60}
+  metrics-token: ${METRICS_TOKEN:}
   safe-browsing:
     enabled: ${SAFE_BROWSING_ENABLED:false}
     api-key: ${SAFE_BROWSING_API_KEY:}
     endpoint: ${SAFE_BROWSING_ENDPOINT:https://safebrowsing.googleapis.com/v4/threatMatches:find}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    prometheus:
+      access: unrestricted
+  metrics:
+    distribution:
+      percentiles-histogram:
+        urlshortener.redirect.latency: true

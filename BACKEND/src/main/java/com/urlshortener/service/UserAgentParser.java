@@ -69,6 +69,20 @@ public final class UserAgentParser {
         return "Other";
     }
 
+    public static String detectRoutingDevice(String userAgent) {
+        if (userAgent == null || userAgent.isBlank()) {
+            return "DESKTOP";
+        }
+        String os = detectOs(userAgent.toLowerCase(Locale.ROOT));
+        if ("iOS".equalsIgnoreCase(os)) {
+            return "IOS";
+        }
+        if ("Android".equalsIgnoreCase(os)) {
+            return "ANDROID";
+        }
+        return "DESKTOP";
+    }
+
     public record ParsedUserAgent(String deviceType, String browser, String os) {
     }
 }

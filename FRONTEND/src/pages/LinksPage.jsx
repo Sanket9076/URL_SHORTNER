@@ -11,6 +11,7 @@ import {
   BarChart2,
   QrCode,
   Edit2,
+  GitBranch,
   Lock,
   Clock,
   Download,
@@ -24,6 +25,7 @@ import { getAllUserUrls } from "../api/user.api";
 import {
   deleteShortUrl,
   getQrDownloadUrl,
+  updateRoutingRules,
   updateShortUrlDestination,
 } from "../api/shortUrl.api";
 import { API_URL } from "../utils/axiosInstance";
@@ -49,6 +51,7 @@ const LinkCard = ({
   onDelete,
   onOpenQr,
   onOpenEdit,
+  onOpenRules,
   copiedId,
   deletingId,
 }) => {
@@ -108,6 +111,24 @@ const LinkCard = ({
                 }}
               >
                 <Lock size={11} /> LOCKED
+              </span>
+            )}
+            {item.routingRules && item.routingRules.length > 0 && (
+              <span
+                title={`${item.routingRules.length} smart routing rule(s)`}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "0.25rem",
+                  fontSize: "0.65rem",
+                  fontWeight: 700,
+                  padding: "0.15rem 0.45rem",
+                  borderRadius: "999px",
+                  background: "rgba(0, 240, 255, 0.16)",
+                  color: "var(--accent-cyan)",
+                }}
+              >
+                <GitBranch size={11} /> SMART ({item.routingRules.length})
               </span>
             )}
             {item.expiresAt && (
@@ -216,6 +237,30 @@ const LinkCard = ({
           </button>
           <button
             type="button"
+            onClick={() => onOpenRules(item)}
+            title="Smart routing rules"
+            style={{
+              background:
+                item.routingRules && item.routingRules.length > 0
+                  ? "rgba(0, 240, 255, 0.14)"
+                  : "rgba(255,255,255,0.05)",
+              border: "none",
+              padding: "0.65rem",
+              borderRadius: "8px",
+              cursor: "pointer",
+              color:
+                item.routingRules && item.routingRules.length > 0
+                  ? "var(--accent-cyan)"
+                  : "var(--text-secondary)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <GitBranch size={16} />
+          </button>
+          <button
+            type="button"
             onClick={() => onOpenEdit(item)}
             title="Edit destination URL"
             style={{
@@ -288,6 +333,10 @@ const LinksPage = () => {
   const [editItem, setEditItem] = useState(null);
   const [editUrl, setEditUrl] = useState("");
   const [savingEdit, setSavingEdit] = useState(false);
+  const [rulesItem, setRulesItem] = useState(null);
+  const [draftRules, setDraftRules] = useState([]);
+  const [savingRules, setSavingRules] = useState(false);
+  const [rulesError, setRulesError] = useState("");
   const [actionError, setActionError] = useState("");
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -355,6 +404,79 @@ const LinksPage = () => {
       setActionError(err.message || "Failed to update destination URL");
     } finally {
       setSavingEdit(false);
+    }
+  };
+
+  const handleOpenRules = (link) => {
+    setRulesItem(link);
+    setRulesError("");
+    setDraftRules(
+      (link.routingRules || []).map((rule) => ({
+        id: rule.id || "",
+        name: rule.name || "",
+        type: rule.type || "DEVICE",
+        destinationUrl: rule.destinationUrl || "",
+        deviceType: rule.deviceType || "IOS",
+        countryCode: rule.countryCode || "US",
+        startAt: rule.startAt ? rule.startAt.slice(0, 16) : "",
+        endAt: rule.endAt ? rule.endAt.slice(0, 16) : "",
+        weight: rule.weight ?? 50,
+      }))
+    );
+  };
+
+  const handleAddDraftRule = () => {
+    if (draftRules.length >= 10) return;
+    setDraftRules((prev) => [
+      ...prev,
+      {
+        id: "",
+        name: "",
+        type: "DEVICE",
+        destinationUrl: "",
+        deviceType: "IOS",
+        countryCode: "US",
+        startAt: "",
+        endAt: "",
+        weight: 50,
+      },
+    ]);
+  };
+
+  const handleUpdateDraftRule = (index, field, value) => {
+    setDraftRules((prev) =>
+      prev.map((rule, idx) => (idx === index ? { ...rule, [field]: value } : rule))
+    );
+  };
+
+  const handleRemoveDraftRule = (index) => {
+    setDraftRules((prev) => prev.filter((_, idx) => idx !== index));
+  };
+
+  const handleSaveRules = async (e) => {
+    e.preventDefault();
+    if (!rulesItem) return;
+    setSavingRules(true);
+    setRulesError("");
+    try {
+      const payload = draftRules.map((rule) => ({
+        id: rule.id || null,
+        name: rule.name?.trim() || null,
+        type: rule.type,
+        destinationUrl: rule.destinationUrl.trim(),
+        deviceType: rule.type === "DEVICE" ? rule.deviceType : null,
+        countryCode: rule.type === "COUNTRY" ? rule.countryCode.trim().toUpperCase() : null,
+        startAt: rule.type === "TIME_WINDOW" && rule.startAt ? new Date(rule.startAt).toISOString() : null,
+        endAt: rule.type === "TIME_WINDOW" && rule.endAt ? new Date(rule.endAt).toISOString() : null,
+        weight: rule.type === "AB_SPLIT" ? Number(rule.weight) : null,
+      }));
+      await updateRoutingRules(rulesItem.id, payload);
+      setRulesItem(null);
+      queryClient.invalidateQueries({ queryKey: ["userUrls"] });
+    } catch (err) {
+      setRulesError(err.response?.data?.message || err.message || "Failed to save routing rules");
+    } finally {
+      setSavingRules(false);
     }
   };
 
@@ -519,6 +641,7 @@ const LinksPage = () => {
                   setEditUrl(link.fullUrl);
                   setActionError("");
                 }}
+                onOpenRules={handleOpenRules}
                 copiedId={copiedId}
                 deletingId={deletingId}
               />
@@ -741,6 +864,290 @@ const LinksPage = () => {
             >
               {savingEdit ? "SAVING..." : "SAVE DESTINATION"}
             </button>
+          </form>
+        </div>
+      )}
+
+      {/* Smart Routing Rules Modal */}
+      {rulesItem && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(0,0,0,0.75)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 100,
+            padding: "1rem",
+          }}
+        >
+          <form
+            onSubmit={handleSaveRules}
+            className="glass"
+            style={{
+              background: "#161823",
+              padding: "1.5rem",
+              borderRadius: "16px",
+              maxWidth: "620px",
+              width: "100%",
+              maxHeight: "88vh",
+              overflowY: "auto",
+              display: "flex",
+              flexDirection: "column",
+              gap: "1rem",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <div>
+                <div style={{ fontWeight: 800 }}>Smart Routing Rules — /{rulesItem.shortUrl}</div>
+                <div style={{ fontSize: "0.72rem", color: "var(--text-secondary)", marginTop: "0.2rem" }}>
+                  Priority: Device → Country → Time Window → A/B Split → Default URL
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRulesItem(null)}
+                style={{ background: "transparent", border: "none", color: "var(--text-secondary)", cursor: "pointer" }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {rulesError && (
+              <div
+                style={{
+                  padding: "0.65rem 0.9rem",
+                  borderRadius: "8px",
+                  background: "rgba(255,77,77,0.12)",
+                  color: "#ff8a8a",
+                  fontSize: "0.8rem",
+                }}
+              >
+                {rulesError}
+              </div>
+            )}
+
+            {draftRules.length === 0 ? (
+              <div style={{ fontSize: "0.82rem", color: "var(--text-secondary)", padding: "0.75rem 0" }}>
+                No smart rules configured. All traffic goes to the default URL.
+              </div>
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+                {draftRules.map((rule, index) => (
+                  <div
+                    key={index}
+                    style={{
+                      padding: "0.85rem",
+                      borderRadius: "10px",
+                      background: "rgba(0,0,0,0.3)",
+                      border: "1px solid rgba(255,255,255,0.08)",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "0.6rem",
+                    }}
+                  >
+                    <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
+                      <select
+                        value={rule.type}
+                        onChange={(e) => handleUpdateDraftRule(index, "type", e.target.value)}
+                        style={{
+                          background: "#1e2130",
+                          color: "white",
+                          border: "1px solid rgba(255,255,255,0.12)",
+                          borderRadius: "6px",
+                          padding: "0.45rem 0.6rem",
+                          fontSize: "0.8rem",
+                        }}
+                      >
+                        <option value="DEVICE">Device</option>
+                        <option value="COUNTRY">Country</option>
+                        <option value="TIME_WINDOW">Time Window</option>
+                        <option value="AB_SPLIT">A/B Split</option>
+                      </select>
+
+                      <input
+                        type="text"
+                        placeholder="Label (optional)"
+                        value={rule.name}
+                        onChange={(e) => handleUpdateDraftRule(index, "name", e.target.value)}
+                        style={{
+                          flex: 1,
+                          minWidth: "120px",
+                          background: "rgba(0,0,0,0.35)",
+                          color: "white",
+                          border: "1px solid rgba(255,255,255,0.12)",
+                          borderRadius: "6px",
+                          padding: "0.45rem 0.6rem",
+                          fontSize: "0.8rem",
+                        }}
+                      />
+
+                      {rule.type === "DEVICE" && (
+                        <select
+                          value={rule.deviceType}
+                          onChange={(e) => handleUpdateDraftRule(index, "deviceType", e.target.value)}
+                          style={{
+                            background: "#1e2130",
+                            color: "white",
+                            border: "1px solid rgba(255,255,255,0.12)",
+                            borderRadius: "6px",
+                            padding: "0.45rem 0.6rem",
+                            fontSize: "0.8rem",
+                          }}
+                        >
+                          <option value="IOS">iOS</option>
+                          <option value="ANDROID">Android</option>
+                          <option value="DESKTOP">Desktop</option>
+                        </select>
+                      )}
+
+                      {rule.type === "COUNTRY" && (
+                        <input
+                          type="text"
+                          maxLength={3}
+                          placeholder="US"
+                          value={rule.countryCode}
+                          onChange={(e) => handleUpdateDraftRule(index, "countryCode", e.target.value.toUpperCase())}
+                          style={{
+                            width: "70px",
+                            background: "rgba(0,0,0,0.35)",
+                            color: "white",
+                            border: "1px solid rgba(255,255,255,0.12)",
+                            borderRadius: "6px",
+                            padding: "0.45rem 0.6rem",
+                            fontSize: "0.8rem",
+                          }}
+                        />
+                      )}
+
+                      {rule.type === "AB_SPLIT" && (
+                        <input
+                          type="number"
+                          min={1}
+                          max={1000}
+                          placeholder="Weight"
+                          value={rule.weight}
+                          onChange={(e) => handleUpdateDraftRule(index, "weight", e.target.value)}
+                          style={{
+                            width: "85px",
+                            background: "rgba(0,0,0,0.35)",
+                            color: "white",
+                            border: "1px solid rgba(255,255,255,0.12)",
+                            borderRadius: "6px",
+                            padding: "0.45rem 0.6rem",
+                            fontSize: "0.8rem",
+                          }}
+                        />
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveDraftRule(index)}
+                        title="Remove rule"
+                        style={{
+                          background: "rgba(255,77,77,0.12)",
+                          border: "none",
+                          color: "#ff6b6b",
+                          borderRadius: "6px",
+                          padding: "0.45rem",
+                          cursor: "pointer",
+                        }}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+
+                    {rule.type === "TIME_WINDOW" && (
+                      <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                        <input
+                          type="datetime-local"
+                          value={rule.startAt}
+                          onChange={(e) => handleUpdateDraftRule(index, "startAt", e.target.value)}
+                          style={{
+                            flex: 1,
+                            background: "rgba(0,0,0,0.35)",
+                            color: "white",
+                            border: "1px solid rgba(255,255,255,0.12)",
+                            borderRadius: "6px",
+                            padding: "0.4rem 0.6rem",
+                            fontSize: "0.75rem",
+                          }}
+                        />
+                        <input
+                          type="datetime-local"
+                          value={rule.endAt}
+                          onChange={(e) => handleUpdateDraftRule(index, "endAt", e.target.value)}
+                          style={{
+                            flex: 1,
+                            background: "rgba(0,0,0,0.35)",
+                            color: "white",
+                            border: "1px solid rgba(255,255,255,0.12)",
+                            borderRadius: "6px",
+                            padding: "0.4rem 0.6rem",
+                            fontSize: "0.75rem",
+                          }}
+                        />
+                      </div>
+                    )}
+
+                    <input
+                      type="url"
+                      required
+                      placeholder="https://destination.example.com"
+                      value={rule.destinationUrl}
+                      onChange={(e) => handleUpdateDraftRule(index, "destinationUrl", e.target.value)}
+                      style={{
+                        background: "rgba(0,0,0,0.35)",
+                        color: "white",
+                        border: "1px solid rgba(255,255,255,0.12)",
+                        borderRadius: "6px",
+                        padding: "0.5rem 0.65rem",
+                        fontSize: "0.82rem",
+                      }}
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div style={{ display: "flex", gap: "0.75rem", justifyContent: "space-between", flexWrap: "wrap" }}>
+              <button
+                type="button"
+                onClick={handleAddDraftRule}
+                disabled={draftRules.length >= 10}
+                className="glass"
+                style={{
+                  padding: "0.65rem 1rem",
+                  borderRadius: "8px",
+                  border: "1px solid rgba(255,255,255,0.12)",
+                  color: "var(--accent-cyan)",
+                  cursor: draftRules.length >= 10 ? "not-allowed" : "pointer",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "0.4rem",
+                  fontSize: "0.8rem",
+                  fontWeight: 700,
+                }}
+              >
+                <Plus size={14} /> ADD RULE ({draftRules.length}/10)
+              </button>
+
+              <button
+                type="submit"
+                disabled={savingRules}
+                className="btn-primary"
+                style={{
+                  padding: "0.7rem 1.25rem",
+                  borderRadius: "8px",
+                  fontSize: "0.85rem",
+                  opacity: savingRules ? 0.6 : 1,
+                  cursor: savingRules ? "not-allowed" : "pointer",
+                }}
+              >
+                {savingRules ? "SAVING..." : "SAVE RULES"}
+              </button>
+            </div>
           </form>
         </div>
       )}

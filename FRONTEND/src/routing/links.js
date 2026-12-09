@@ -1,11 +1,10 @@
-import { createRoute } from "@tanstack/react-router";
+import { createRoute, lazyRouteComponent } from "@tanstack/react-router";
 import { rootRoute } from "./routeTree";
-import LinksPage from "../pages/LinksPage";
 import { checkAuth } from "../utils/helper";
 
 export const linksRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/links",
-  component: LinksPage,
+  component: lazyRouteComponent(() => import("../pages/LinksPage")),
   beforeLoad: checkAuth,
 });

@@ -18,6 +18,10 @@ public class ClickEvent {
     @Id
     private String id;
 
+    @Field("url_id")
+    @Indexed
+    private String urlId;
+
     @Field("short_code")
     @Indexed
     private String shortCode;
@@ -39,7 +43,35 @@ public class ClickEvent {
     @Field("ip_hash")
     private String ipHash;
 
+    @Field("rule_id")
+    private String ruleId;
+
+    @Field("variant_name")
+    private String variantName;
+
     public ClickEvent() {
+    }
+
+    public ClickEvent(
+            String urlId,
+            String shortCode,
+            Instant timestamp,
+            String referrer,
+            String country,
+            String deviceType,
+            String browser,
+            String os,
+            String ipHash
+    ) {
+        this.urlId = urlId;
+        this.shortCode = shortCode;
+        this.timestamp = timestamp;
+        this.referrer = referrer;
+        this.country = country;
+        this.deviceType = deviceType;
+        this.browser = browser;
+        this.os = os;
+        this.ipHash = ipHash;
     }
 
     public ClickEvent(
@@ -52,14 +84,7 @@ public class ClickEvent {
             String os,
             String ipHash
     ) {
-        this.shortCode = shortCode;
-        this.timestamp = timestamp;
-        this.referrer = referrer;
-        this.country = country;
-        this.deviceType = deviceType;
-        this.browser = browser;
-        this.os = os;
-        this.ipHash = ipHash;
+        this(null, shortCode, timestamp, referrer, country, deviceType, browser, os, ipHash);
     }
 
     public String getId() {
@@ -68,6 +93,14 @@ public class ClickEvent {
 
     public void setId(String id) {
         this.id = id;
+    }
+
+    public String getUrlId() {
+        return urlId;
+    }
+
+    public void setUrlId(String urlId) {
+        this.urlId = urlId;
     }
 
     public String getShortCode() {
@@ -132,5 +165,21 @@ public class ClickEvent {
 
     public void setIpHash(String ipHash) {
         this.ipHash = ipHash;
+    }
+
+    public String getRuleId() {
+        return ruleId;
+    }
+
+    public void setRuleId(String ruleId) {
+        this.ruleId = ruleId;
+    }
+
+    public String getVariantName() {
+        return variantName;
+    }
+
+    public void setVariantName(String variantName) {
+        this.variantName = variantName;
     }
 }

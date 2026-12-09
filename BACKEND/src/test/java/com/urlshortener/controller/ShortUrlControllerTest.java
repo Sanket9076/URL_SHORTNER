@@ -8,6 +8,7 @@ import com.urlshortener.dto.UrlAnalyticsResponse;
 import com.urlshortener.exception.ResourceNotFoundException;
 import com.urlshortener.model.User;
 import com.urlshortener.repository.UserRepository;
+import com.urlshortener.security.ClientIpResolver;
 import com.urlshortener.security.JwtAuthenticationFilter;
 import com.urlshortener.security.JwtService;
 import com.urlshortener.security.RateLimitFilter;
@@ -46,7 +47,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest({ShortUrlController.class, RedirectController.class})
-@Import({SecurityConfig.class, JwtService.class, JwtAuthenticationFilter.class, RateLimitFilter.class})
+@Import({SecurityConfig.class, JwtService.class, JwtAuthenticationFilter.class, RateLimitFilter.class, ClientIpResolver.class})
 @EnableConfigurationProperties(AppProperties.class)
 class ShortUrlControllerTest {
 
@@ -93,6 +94,23 @@ class ShortUrlControllerTest {
     }
 
     @Test
+    void spoofedForwardedForHeaderCannotBypassRateLimitKey() throws Exception {
+        mockMvc.perform(post("/api/create")
+                        .header("X-Forwarded-For", "203.0.113.99")
+                        .with(req -> {
+                            req.setRemoteAddr("198.51.100.1");
+                            return req;
+                        })
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"url":"https://example.com"}
+                                """))
+                .andExpect(status().isOk());
+
+        verify(rateLimitService).tryConsume(eq("create:ip:198.51.100.1"), any(Long.class), any(Long.class));
+    }
+
+    @Test
     void createShortUrlAllowsAnonymousRequests() throws Exception {
         when(shortUrlService.createShortUrl(any(), eq(null)))
                 .thenReturn(new CreateShortUrlResponse("http://localhost:8080/Abc1234", "Abc1234", "https://example.com"));
@@ -136,11 +154,11 @@ class ShortUrlControllerTest {
 
     @Test
     void redirectReturns302Or404() throws Exception {
-        when(shortUrlService.resolveForRedirect("abc1234"))
+        when(shortUrlService.resolveForRedirect(eq("abc1234"), any(), any()))
                 .thenReturn(new RedirectResolution.Redirect("https://example.com"));
-        when(shortUrlService.resolveForRedirect("unknown"))
+        when(shortUrlService.resolveForRedirect(eq("unknown"), any(), any()))
                 .thenThrow(new ResourceNotFoundException("Short URL not found"));
-        when(shortUrlService.resolveForRedirect("expired1"))
+        when(shortUrlService.resolveForRedirect(eq("expired1"), any(), any()))
                 .thenReturn(new RedirectResolution.Expired("This link has expired."));
 
         mockMvc.perform(get("/abc1234"))

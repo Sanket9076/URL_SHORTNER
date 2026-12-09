@@ -60,8 +60,12 @@ public class AnalyticsService {
         String referrer = normalizeReferrer(metadata.referrer());
         String country = normalizeCountry(metadata.country());
         String ipHash = hashIp(metadata.clientIp(), appProperties.getAnalyticsSalt());
+        String urlId = shortUrlRepository.findByShortUrl(shortCode)
+                .map(ShortUrl::getId)
+                .orElse(null);
 
         ClickEvent event = new ClickEvent(
+                urlId,
                 shortCode,
                 Instant.now(),
                 referrer,
@@ -71,6 +75,10 @@ public class AnalyticsService {
                 parsed.os(),
                 ipHash
         );
+        event.setRuleId(metadata.ruleId());
+        event.setVariantName(metadata.variantName() != null && !metadata.variantName().isBlank()
+                ? metadata.variantName()
+                : SmartRoutingService.DEFAULT_VARIANT);
         clickEventRepository.save(event);
     }
 
@@ -100,6 +108,13 @@ public class AnalyticsService {
         List<CategoryCount> devices = aggregateCategory(events, ClickEvent::getDeviceType, 10);
         List<CategoryCount> browsers = aggregateCategory(events, ClickEvent::getBrowser, 10);
         List<CategoryCount> operatingSystems = aggregateCategory(events, ClickEvent::getOs, 10);
+        List<CategoryCount> variants = aggregateCategory(
+                events,
+                event -> (event.getVariantName() == null || event.getVariantName().isBlank())
+                        ? SmartRoutingService.DEFAULT_VARIANT
+                        : event.getVariantName(),
+                20
+        );
 
         return new UrlAnalyticsResponse(
                 shortUrl.getId(),
@@ -111,7 +126,8 @@ public class AnalyticsService {
                 countries,
                 devices,
                 browsers,
-                operatingSystems
+                operatingSystems,
+                variants
         );
     }
 

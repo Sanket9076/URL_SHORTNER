@@ -42,19 +42,22 @@ services:
       - "8080:8080"
     environment:
       PORT: 8080
-      MONGO_URI: ${MONGO_URI:-mongodb://mongo:27017/url-shortner}
+      MONGO_URI: ${MONGO_URI:-mongodb://mongo:27017/url-shortener}
       REDIS_HOST: ${REDIS_HOST:-redis}
       REDIS_PORT: ${REDIS_PORT:-6379}
       REDIS_PASSWORD: ${REDIS_PASSWORD:-}
       APP_URL: ${APP_URL:-http://localhost:8080}
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:5174,http://localhost:5175}
       JWT_SECRET: ${JWT_SECRET:-dev-only-change-this-secret-key-at-least-32-bytes-long}
       JWT_EXPIRATION_MS: ${JWT_EXPIRATION_MS:-3600000}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       COOKIE_SAME_SITE: ${COOKIE_SAME_SITE:-Lax}
       CACHE_TTL_SECONDS: ${CACHE_TTL_SECONDS:-3600}
       CLICK_FLUSH_INTERVAL_MS: ${CLICK_FLUSH_INTERVAL_MS:-10000}
+      CLICK_EVENT_RETENTION_DAYS: ${CLICK_EVENT_RETENTION_DAYS:-90}
       URL_MAX_LENGTH: ${URL_MAX_LENGTH:-2048}
+      TRUSTED_PROXY_COUNT: ${TRUSTED_PROXY_COUNT:-0}
       ANALYTICS_SALT: ${ANALYTICS_SALT:-dev-analytics-salt-change-in-prod}
       RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
       RATE_LIMIT_CREATE_CAPACITY: ${RATE_LIMIT_CREATE_CAPACITY:-20}
@@ -63,6 +66,7 @@ services:
       RATE_LIMIT_AUTH_WINDOW_SECONDS: ${RATE_LIMIT_AUTH_WINDOW_SECONDS:-60}
       SAFE_BROWSING_ENABLED: ${SAFE_BROWSING_ENABLED:-false}
       SAFE_BROWSING_API_KEY: ${SAFE_BROWSING_API_KEY:-}
+      METRICS_TOKEN: ${METRICS_TOKEN:-local-prometheus-scrape-token}
 
   frontend:
     build:
@@ -77,6 +81,38 @@ services:
     ports:
       - "5173:80"
 
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    container_name: url-shortener-prometheus
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+
+  grafana:
+    image: grafana/grafana:11.2.0
+    container_name: url-shortener-grafana
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+
 volumes:
   mongo_data:
   redis_data:
+  prometheus_data:
+  grafana_data:

@@ -3,6 +3,8 @@ package com.urlshortener.service;
 import com.urlshortener.model.ShortUrl;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
@@ -16,30 +18,52 @@ import org.springframework.stereotype.Service;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.UUID;
 
 /**
- * Buffers redirect click increments asynchronously in Redis and flushes them
- * to MongoDB on a fixed schedule, falling back to direct async MongoDB updates
- * if Redis is unavailable.
+ * Buffers redirect click increments asynchronously in Redis and flushes them atomically
+ * across multiple instances via {@code RENAME}, falling back to direct async MongoDB
+ * updates if Redis is unavailable.
  */
 @Service
 public class ClickCounterService {
 
     private static final Logger log = LoggerFactory.getLogger(ClickCounterService.class);
     static final String CLICKS_BUFFER_KEY = "url:clicks:buffer";
+    static final String CLICKS_FLUSH_PREFIX = "url:clicks:buffer:flush:";
 
     private final StringRedisTemplate redisTemplate;
     private final MongoTemplate mongoTemplate;
+    private final UrlMetrics urlMetrics;
 
     public ClickCounterService(StringRedisTemplate redisTemplate, MongoTemplate mongoTemplate) {
+        this(redisTemplate, mongoTemplate, new UrlMetrics());
+    }
+
+    @Autowired
+    public ClickCounterService(
+            StringRedisTemplate redisTemplate,
+            MongoTemplate mongoTemplate,
+            ObjectProvider<UrlMetrics> urlMetricsProvider
+    ) {
+        this(redisTemplate, mongoTemplate, urlMetricsProvider.getIfAvailable(UrlMetrics::new));
+    }
+
+    private ClickCounterService(
+            StringRedisTemplate redisTemplate,
+            MongoTemplate mongoTemplate,
+            UrlMetrics urlMetrics
+    ) {
         this.redisTemplate = redisTemplate;
         this.mongoTemplate = mongoTemplate;
+        this.urlMetrics = urlMetrics;
     }
 
     @Async("clickTaskExecutor")
     public void recordClick(String shortCode) {
         try {
             redisTemplate.opsForHash().increment(CLICKS_BUFFER_KEY, shortCode, 1L);
+            urlMetrics.markClickPending();
         } catch (DataAccessException ex) {
             log.warn("Redis click buffer unavailable for {}, writing directly to MongoDB: {}",
                     shortCode, ex.getMessage());
@@ -49,32 +73,35 @@ public class ClickCounterService {
 
     @Scheduled(fixedDelayString = "${app.click-flush-interval-ms:10000}")
     public void flushBufferedClicks() {
-        Map<Object, Object> entries;
+        String flushingKey = CLICKS_FLUSH_PREFIX + UUID.randomUUID();
         try {
-            entries = redisTemplate.opsForHash().entries(CLICKS_BUFFER_KEY);
+            // Atomically claim the current buffer so concurrent backend instances never flush the same batch.
+            Boolean hasKey = redisTemplate.hasKey(CLICKS_BUFFER_KEY);
+            if (!Boolean.TRUE.equals(hasKey)) {
+                return;
+            }
+            redisTemplate.rename(CLICKS_BUFFER_KEY, flushingKey);
         } catch (DataAccessException ex) {
-            log.warn("Skipping click flush because Redis is unavailable: {}", ex.getMessage());
+            log.debug("Click buffer flush skipped (empty or Redis unavailable): {}", ex.getMessage());
             return;
         }
 
-        if (entries == null || entries.isEmpty()) {
-            return;
-        }
-
-        for (Map.Entry<Object, Object> entry : entries.entrySet()) {
-            String shortCode = String.valueOf(entry.getKey());
-            long delta = parseLong(entry.getValue());
-            if (delta <= 0) {
-                continue;
+        long startNanos = System.nanoTime();
+        try {
+            Map<Object, Object> entries = redisTemplate.opsForHash().entries(flushingKey);
+            if (entries != null && !entries.isEmpty()) {
+                for (Map.Entry<Object, Object> entry : entries.entrySet()) {
+                    String shortCode = String.valueOf(entry.getKey());
+                    long delta = parseLong(entry.getValue());
+                    if (delta > 0) {
+                        incrementMongoClicks(shortCode, delta);
+                    }
+                }
             }
-
-            incrementMongoClicks(shortCode, delta);
-
-            // Subtract only the flushed delta so concurrent increments during the flush are preserved.
-            Long remaining = redisTemplate.opsForHash().increment(CLICKS_BUFFER_KEY, shortCode, -delta);
-            if (remaining != null && remaining <= 0) {
-                redisTemplate.opsForHash().delete(CLICKS_BUFFER_KEY, shortCode);
-            }
+            redisTemplate.delete(flushingKey);
+            urlMetrics.markClickFlushCompleted(System.nanoTime() - startNanos);
+        } catch (DataAccessException ex) {
+            log.warn("Error draining claimed click buffer {}: {}", flushingKey, ex.getMessage());
         }
     }
 

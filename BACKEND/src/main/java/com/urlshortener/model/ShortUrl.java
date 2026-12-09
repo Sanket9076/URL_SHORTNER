@@ -7,6 +7,8 @@ import org.springframework.data.mongodb.core.mapping.Document;
 import org.springframework.data.mongodb.core.mapping.Field;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * MongoDB document representing a shortened URL mapping, click counter, and access controls.
@@ -38,6 +40,9 @@ public class ShortUrl {
 
     @Field("password_hash")
     private String passwordHash;
+
+    @Field("routing_rules")
+    private List<RoutingRule> routingRules = new ArrayList<>();
 
     @CreatedDate
     private Instant createdAt;
@@ -122,6 +127,18 @@ public class ShortUrl {
 
     public void setCreatedAt(Instant createdAt) {
         this.createdAt = createdAt;
+    }
+
+    public List<RoutingRule> getRoutingRules() {
+        return routingRules;
+    }
+
+    public void setRoutingRules(List<RoutingRule> routingRules) {
+        this.routingRules = routingRules != null ? new ArrayList<>(routingRules) : new ArrayList<>();
+    }
+
+    public boolean hasRoutingRules() {
+        return routingRules != null && !routingRules.isEmpty();
     }
 
     public boolean hasRestrictions() {

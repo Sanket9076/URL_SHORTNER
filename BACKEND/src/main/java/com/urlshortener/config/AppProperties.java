@@ -10,14 +10,18 @@ public class AppProperties {
 
     private String baseUrl = "http://localhost:8080";
     private String frontendUrl = "";
+    private String corsAllowedOrigins = "http://localhost:5173,http://localhost:5174,http://localhost:5175";
     private String jwtSecret;
     private long jwtExpirationMs = 3_600_000L;
     private boolean cookieSecure = false;
     private String cookieSameSite = "Lax";
     private long cacheTtlSeconds = 3600L;
     private long clickFlushIntervalMs = 10_000L;
+    private long clickEventRetentionDays = 90L;
     private int urlMaxLength = 2048;
+    private int trustedProxyCount = 0;
     private String analyticsSalt = "dev-analytics-salt-change-in-prod";
+    private String metricsToken = "";
     private RateLimit rateLimit = new RateLimit();
     private SafeBrowsing safeBrowsing = new SafeBrowsing();
 
@@ -35,6 +39,14 @@ public class AppProperties {
 
     public void setFrontendUrl(String frontendUrl) {
         this.frontendUrl = frontendUrl;
+    }
+
+    public String getCorsAllowedOrigins() {
+        return corsAllowedOrigins;
+    }
+
+    public void setCorsAllowedOrigins(String corsAllowedOrigins) {
+        this.corsAllowedOrigins = corsAllowedOrigins;
     }
 
     public String getJwtSecret() {
@@ -85,6 +97,14 @@ public class AppProperties {
         this.clickFlushIntervalMs = clickFlushIntervalMs;
     }
 
+    public long getClickEventRetentionDays() {
+        return clickEventRetentionDays;
+    }
+
+    public void setClickEventRetentionDays(long clickEventRetentionDays) {
+        this.clickEventRetentionDays = clickEventRetentionDays;
+    }
+
     public int getUrlMaxLength() {
         return urlMaxLength;
     }
@@ -93,12 +113,28 @@ public class AppProperties {
         this.urlMaxLength = urlMaxLength;
     }
 
+    public int getTrustedProxyCount() {
+        return trustedProxyCount;
+    }
+
+    public void setTrustedProxyCount(int trustedProxyCount) {
+        this.trustedProxyCount = trustedProxyCount;
+    }
+
     public String getAnalyticsSalt() {
         return analyticsSalt;
     }
 
     public void setAnalyticsSalt(String analyticsSalt) {
         this.analyticsSalt = analyticsSalt;
+    }
+
+    public String getMetricsToken() {
+        return metricsToken;
+    }
+
+    public void setMetricsToken(String metricsToken) {
+        this.metricsToken = metricsToken;
     }
 
     public RateLimit getRateLimit() {
