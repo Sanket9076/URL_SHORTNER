@@ -154,11 +154,11 @@ class ShortUrlControllerTest {
 
     @Test
     void redirectReturns302Or404() throws Exception {
-        when(shortUrlService.resolveForRedirect("abc1234"))
+        when(shortUrlService.resolveForRedirect(eq("abc1234"), any(), any()))
                 .thenReturn(new RedirectResolution.Redirect("https://example.com"));
-        when(shortUrlService.resolveForRedirect("unknown"))
+        when(shortUrlService.resolveForRedirect(eq("unknown"), any(), any()))
                 .thenThrow(new ResourceNotFoundException("Short URL not found"));
-        when(shortUrlService.resolveForRedirect("expired1"))
+        when(shortUrlService.resolveForRedirect(eq("expired1"), any(), any()))
                 .thenReturn(new RedirectResolution.Expired("This link has expired."));
 
         mockMvc.perform(get("/abc1234"))

@@ -23,6 +23,11 @@ export const updateShortUrlDestination = async (id, url) => {
   return data;
 };
 
+export const updateRoutingRules = async (id, rules) => {
+  const { data } = await axiosInstance.put(`/api/urls/${id}/rules`, { rules });
+  return data;
+};
+
 export const getQrDownloadUrl = (id) => `${API_URL}/api/urls/${id}/qr`;
 
 export const deleteShortUrl = async (id) => {

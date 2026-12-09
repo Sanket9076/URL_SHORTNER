@@ -43,6 +43,12 @@ public class ClickEvent {
     @Field("ip_hash")
     private String ipHash;
 
+    @Field("rule_id")
+    private String ruleId;
+
+    @Field("variant_name")
+    private String variantName;
+
     public ClickEvent() {
     }
 
@@ -159,5 +165,21 @@ public class ClickEvent {
 
     public void setIpHash(String ipHash) {
         this.ipHash = ipHash;
+    }
+
+    public String getRuleId() {
+        return ruleId;
+    }
+
+    public void setRuleId(String ruleId) {
+        this.ruleId = ruleId;
+    }
+
+    public String getVariantName() {
+        return variantName;
+    }
+
+    public void setVariantName(String variantName) {
+        this.variantName = variantName;
     }
 }

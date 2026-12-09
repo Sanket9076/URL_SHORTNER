@@ -39,7 +39,14 @@ public class RedirectController {
 
     @GetMapping("/{shortCode:[a-zA-Z0-9_-]+}")
     public ResponseEntity<?> redirect(@PathVariable String shortCode, HttpServletRequest request) {
-        return toResponse(shortCode, shortUrlService.resolveForRedirect(shortCode), request);
+        String userAgent = request.getHeader(HttpHeaders.USER_AGENT);
+        String country = extractCountry(request);
+        return toResponse(
+                shortCode,
+                shortUrlService.resolveForRedirect(shortCode, userAgent, country),
+                request,
+                country
+        );
     }
 
     @PostMapping(value = "/{shortCode:[a-zA-Z0-9_-]+}/unlock",
@@ -49,12 +56,27 @@ public class RedirectController {
             @RequestParam(required = false) String password,
             HttpServletRequest request
     ) {
-        return toResponse(shortCode, shortUrlService.unlockAndResolve(shortCode, password), request);
+        String userAgent = request.getHeader(HttpHeaders.USER_AGENT);
+        String country = extractCountry(request);
+        return toResponse(
+                shortCode,
+                shortUrlService.unlockAndResolve(shortCode, password, userAgent, country),
+                request,
+                country
+        );
     }
 
-    private ResponseEntity<?> toResponse(String shortCode, RedirectResolution result, HttpServletRequest request) {
+    private ResponseEntity<?> toResponse(
+            String shortCode,
+            RedirectResolution result,
+            HttpServletRequest request,
+            String country
+    ) {
         if (result instanceof RedirectResolution.Redirect redirect) {
-            analyticsService.recordClickEvent(shortCode, extractMetadata(request));
+            analyticsService.recordClickEvent(
+                    shortCode,
+                    extractMetadata(request, country, redirect.ruleId(), redirect.variantName())
+            );
             return ResponseEntity.status(HttpStatus.FOUND)
                     .header(HttpHeaders.LOCATION, redirect.destinationUrl())
                     .build();
@@ -72,18 +94,28 @@ public class RedirectController {
         return ResponseEntity.status(status).contentType(MediaType.TEXT_HTML).body(body);
     }
 
-    private ClickMetadata extractMetadata(HttpServletRequest request) {
-        String country = firstNonBlank(
-                request.getHeader("CF-IPCountry"),
-                request.getHeader("X-Vercel-IP-Country"),
-                request.getHeader("CloudFront-Viewer-Country"),
-                request.getHeader("X-Country-Code")
-        );
+    private ClickMetadata extractMetadata(
+            HttpServletRequest request,
+            String country,
+            String ruleId,
+            String variantName
+    ) {
         return new ClickMetadata(
                 request.getHeader(HttpHeaders.REFERER),
                 country,
                 request.getHeader(HttpHeaders.USER_AGENT),
-                clientIpResolver.resolve(request)
+                clientIpResolver.resolve(request),
+                ruleId,
+                variantName
+        );
+    }
+
+    private static String extractCountry(HttpServletRequest request) {
+        return firstNonBlank(
+                request.getHeader("CF-IPCountry"),
+                request.getHeader("X-Vercel-IP-Country"),
+                request.getHeader("CloudFront-Viewer-Country"),
+                request.getHeader("X-Country-Code")
         );
     }
 

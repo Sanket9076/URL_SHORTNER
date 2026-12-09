@@ -4,6 +4,7 @@ import com.urlshortener.dto.CreateShortUrlRequest;
 import com.urlshortener.dto.CreateShortUrlResponse;
 import com.urlshortener.dto.MessageResponse;
 import com.urlshortener.dto.ShortUrlResponse;
+import com.urlshortener.dto.UpdateRoutingRulesRequest;
 import com.urlshortener.dto.UpdateShortUrlRequest;
 import com.urlshortener.dto.UrlAnalyticsResponse;
 import com.urlshortener.dto.UserUrlsResponse;
@@ -23,6 +24,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -74,6 +76,18 @@ public class ShortUrlController {
             throw new UnauthorizedException("Unauthorized");
         }
         return ResponseEntity.ok(shortUrlService.updateDestinationUrl(id, principal.id(), request.url()));
+    }
+
+    @PutMapping("/api/urls/{id}/rules")
+    public ResponseEntity<ShortUrlResponse> updateRoutingRules(
+            @PathVariable String id,
+            @Valid @RequestBody UpdateRoutingRulesRequest request,
+            @AuthenticationPrincipal UserPrincipal principal
+    ) {
+        if (principal == null) {
+            throw new UnauthorizedException("Unauthorized");
+        }
+        return ResponseEntity.ok(shortUrlService.updateRoutingRules(id, principal.id(), request.rules()));
     }
 
     @GetMapping(value = "/api/urls/{id}/qr", produces = MediaType.IMAGE_PNG_VALUE)

@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   Calendar,
   ExternalLink,
+  GitBranch,
   Globe,
   Monitor,
   MousePointerClick,
@@ -426,6 +427,28 @@ const AnalyticsPage = () => {
                       }}
                     />
                     <Bar dataKey="count" fill="#06d6a0" radius={[6, 6, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </ChartPanel>
+
+              <ChartPanel
+                title="SMART LINK VARIANTS"
+                icon={GitBranch}
+                empty={!data.variants || data.variants.length === 0}
+              >
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={data.variants}>
+                    <CartesianGrid stroke="rgba(255,255,255,0.06)" />
+                    <XAxis dataKey="name" stroke="#a0a5ba" fontSize={11} />
+                    <YAxis stroke="#a0a5ba" fontSize={11} allowDecimals={false} />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: "#161823",
+                        border: "1px solid rgba(255,255,255,0.1)",
+                        borderRadius: "8px",
+                      }}
+                    />
+                    <Bar dataKey="count" fill="#ffd166" radius={[6, 6, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </ChartPanel>

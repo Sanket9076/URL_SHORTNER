@@ -3,7 +3,12 @@ package com.urlshortener.service;
 import com.urlshortener.config.AppProperties;
 import com.urlshortener.dto.CreateShortUrlRequest;
 import com.urlshortener.dto.CreateShortUrlResponse;
+import com.urlshortener.dto.RoutingRuleDto;
 import com.urlshortener.dto.ShortUrlResponse;
+import com.urlshortener.model.RoutingRule;
+import com.urlshortener.service.SmartRoutingService.RoutingDecision;
+import com.urlshortener.service.UrlCacheService.CachedSmartLink;
+import org.springframework.beans.factory.annotation.Autowired;
 import com.urlshortener.exception.BadRequestException;
 import com.urlshortener.exception.ConflictException;
 import com.urlshortener.exception.ForbiddenException;
@@ -43,6 +48,7 @@ public class ShortUrlService {
     private final UrlCacheService urlCacheService;
     private final ClickCounterService clickCounterService;
     private final UrlValidationService urlValidationService;
+    private final SmartRoutingService smartRoutingService;
     private final PasswordEncoder passwordEncoder;
     private final AppProperties appProperties;
     private final SecureRandom secureRandom = new SecureRandom();
@@ -55,10 +61,32 @@ public class ShortUrlService {
             PasswordEncoder passwordEncoder,
             AppProperties appProperties
     ) {
+        this(
+                shortUrlRepository,
+                urlCacheService,
+                clickCounterService,
+                urlValidationService,
+                new SmartRoutingService(urlValidationService),
+                passwordEncoder,
+                appProperties
+        );
+    }
+
+    @Autowired
+    public ShortUrlService(
+            ShortUrlRepository shortUrlRepository,
+            UrlCacheService urlCacheService,
+            ClickCounterService clickCounterService,
+            UrlValidationService urlValidationService,
+            SmartRoutingService smartRoutingService,
+            PasswordEncoder passwordEncoder,
+            AppProperties appProperties
+    ) {
         this.shortUrlRepository = shortUrlRepository;
         this.urlCacheService = urlCacheService;
         this.clickCounterService = clickCounterService;
         this.urlValidationService = urlValidationService;
+        this.smartRoutingService = smartRoutingService;
         this.passwordEncoder = passwordEncoder;
         this.appProperties = appProperties;
     }
@@ -82,7 +110,11 @@ public class ShortUrlService {
 
         // Only cache unrestricted links directly so expiry, max-clicks, and password checks always run.
         if (!saved.hasRestrictions()) {
-            urlCacheService.cacheDestination(saved.getShortUrl(), validUrl);
+            if (saved.hasRoutingRules()) {
+                urlCacheService.cacheSmartLink(saved.getShortUrl(), validUrl, saved.getRoutingRules());
+            } else {
+                urlCacheService.cacheDestination(saved.getShortUrl(), validUrl);
+            }
         }
 
         return new CreateShortUrlResponse(
@@ -128,10 +160,26 @@ public class ShortUrlService {
     }
 
     public RedirectResolution resolveForRedirect(String shortCode) {
+        return resolveForRedirect(shortCode, null, null);
+    }
+
+    public RedirectResolution resolveForRedirect(String shortCode, String userAgent, String country) {
         Optional<String> cached = urlCacheService.getDestination(shortCode);
         if (cached.isPresent()) {
             clickCounterService.recordClick(shortCode);
             return new RedirectResolution.Redirect(cached.get());
+        }
+
+        Optional<CachedSmartLink> cachedSmart = urlCacheService.getSmartLink(shortCode);
+        if (cachedSmart.isPresent()) {
+            CachedSmartLink smart = cachedSmart.get();
+            RoutingDecision decision = smartRoutingService.resolve(
+                    smart.defaultUrl(), smart.rules(), userAgent, country
+            );
+            clickCounterService.recordClick(shortCode);
+            return new RedirectResolution.Redirect(
+                    decision.destinationUrl(), decision.ruleId(), decision.variantName()
+            );
         }
 
         ShortUrl entity = shortUrlRepository.findByShortUrl(shortCode)
@@ -143,14 +191,32 @@ public class ShortUrlService {
         }
 
         if (!entity.hasRestrictions()) {
-            urlCacheService.cacheDestination(shortCode, entity.getFullUrl());
+            if (entity.hasRoutingRules()) {
+                urlCacheService.cacheSmartLink(shortCode, entity.getFullUrl(), entity.getRoutingRules());
+            } else {
+                urlCacheService.cacheDestination(shortCode, entity.getFullUrl());
+            }
         }
 
+        RoutingDecision decision = smartRoutingService.resolve(
+                entity.getFullUrl(), entity.getRoutingRules(), userAgent, country
+        );
         clickCounterService.recordClick(shortCode);
-        return new RedirectResolution.Redirect(entity.getFullUrl());
+        return new RedirectResolution.Redirect(
+                decision.destinationUrl(), decision.ruleId(), decision.variantName()
+        );
     }
 
     public RedirectResolution unlockAndResolve(String shortCode, String rawPassword) {
+        return unlockAndResolve(shortCode, rawPassword, null, null);
+    }
+
+    public RedirectResolution unlockAndResolve(
+            String shortCode,
+            String rawPassword,
+            String userAgent,
+            String country
+    ) {
         ShortUrl entity = shortUrlRepository.findByShortUrl(shortCode)
                 .orElseThrow(() -> new ResourceNotFoundException("Short URL not found"));
 
@@ -168,26 +234,19 @@ public class ShortUrlService {
             }
         }
 
+        RoutingDecision decision = smartRoutingService.resolve(
+                entity.getFullUrl(), entity.getRoutingRules(), userAgent, country
+        );
         clickCounterService.recordClick(shortCode);
-        return new RedirectResolution.Redirect(entity.getFullUrl());
+        return new RedirectResolution.Redirect(
+                decision.destinationUrl(), decision.ruleId(), decision.variantName()
+        );
     }
 
     public List<ShortUrlResponse> getUserUrls(String userId) {
         Map<String, Long> pendingClicks = clickCounterService.getAllPendingClicks();
         return shortUrlRepository.findByUserIdOrderByCreatedAtDesc(userId).stream()
-                .map(entity -> {
-                    long buffered = pendingClicks.getOrDefault(entity.getShortUrl(), 0L);
-                    return new ShortUrlResponse(
-                            entity.getId(),
-                            entity.getFullUrl(),
-                            entity.getShortUrl(),
-                            entity.getClicks() + buffered,
-                            entity.getCreatedAt(),
-                            entity.getExpiresAt(),
-                            entity.getMaxClicks(),
-                            entity.getPasswordHash() != null && !entity.getPasswordHash().isBlank()
-                    );
-                })
+                .map(entity -> toResponse(entity, pendingClicks.getOrDefault(entity.getShortUrl(), 0L)))
                 .toList();
     }
 
@@ -197,21 +256,49 @@ public class ShortUrlService {
         existing.setFullUrl(validUrl);
         ShortUrl saved = shortUrlRepository.save(existing);
 
-        urlCacheService.evict(existing.getShortUrl());
-        if (!saved.hasRestrictions()) {
-            urlCacheService.cacheDestination(saved.getShortUrl(), validUrl);
-        }
+        refreshCache(saved);
 
         long buffered = clickCounterService.getPendingClicks(saved.getShortUrl());
+        return toResponse(saved, buffered);
+    }
+
+    public ShortUrlResponse updateRoutingRules(String id, String userId, List<RoutingRuleDto> rules) {
+        ShortUrl existing = getOwnedUrl(id, userId);
+        List<RoutingRule> normalized = smartRoutingService.validateAndNormalize(rules);
+        existing.setRoutingRules(normalized);
+        ShortUrl saved = shortUrlRepository.save(existing);
+
+        refreshCache(saved);
+
+        long buffered = clickCounterService.getPendingClicks(saved.getShortUrl());
+        return toResponse(saved, buffered);
+    }
+
+    private void refreshCache(ShortUrl saved) {
+        urlCacheService.evict(saved.getShortUrl());
+        if (!saved.hasRestrictions()) {
+            if (saved.hasRoutingRules()) {
+                urlCacheService.cacheSmartLink(saved.getShortUrl(), saved.getFullUrl(), saved.getRoutingRules());
+            } else {
+                urlCacheService.cacheDestination(saved.getShortUrl(), saved.getFullUrl());
+            }
+        }
+    }
+
+    private static ShortUrlResponse toResponse(ShortUrl entity, long bufferedClicks) {
+        List<RoutingRuleDto> ruleDtos = entity.getRoutingRules() == null
+                ? List.of()
+                : entity.getRoutingRules().stream().map(RoutingRuleDto::from).toList();
         return new ShortUrlResponse(
-                saved.getId(),
-                saved.getFullUrl(),
-                saved.getShortUrl(),
-                saved.getClicks() + buffered,
-                saved.getCreatedAt(),
-                saved.getExpiresAt(),
-                saved.getMaxClicks(),
-                saved.getPasswordHash() != null && !saved.getPasswordHash().isBlank()
+                entity.getId(),
+                entity.getFullUrl(),
+                entity.getShortUrl(),
+                entity.getClicks() + bufferedClicks,
+                entity.getCreatedAt(),
+                entity.getExpiresAt(),
+                entity.getMaxClicks(),
+                entity.getPasswordHash() != null && !entity.getPasswordHash().isBlank(),
+                ruleDtos
         );
     }
 
@@ -312,7 +399,10 @@ public class ShortUrlService {
     }
 
     public sealed interface RedirectResolution {
-        record Redirect(String destinationUrl) implements RedirectResolution {
+        record Redirect(String destinationUrl, String ruleId, String variantName) implements RedirectResolution {
+            public Redirect(String destinationUrl) {
+                this(destinationUrl, null, SmartRoutingService.DEFAULT_VARIANT);
+            }
         }
 
         record Expired(String reason) implements RedirectResolution {
