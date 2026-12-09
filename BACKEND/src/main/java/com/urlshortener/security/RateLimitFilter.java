@@ -26,15 +26,18 @@ import java.io.IOException;
 public class RateLimitFilter extends OncePerRequestFilter {
 
     private final RateLimitService rateLimitService;
+    private final ClientIpResolver clientIpResolver;
     private final AppProperties appProperties;
     private final ObjectMapper objectMapper;
 
     public RateLimitFilter(
             RateLimitService rateLimitService,
+            ClientIpResolver clientIpResolver,
             AppProperties appProperties,
             ObjectMapper objectMapper
     ) {
         this.rateLimitService = rateLimitService;
+        this.clientIpResolver = clientIpResolver;
         this.appProperties = appProperties;
         this.objectMapper = objectMapper;
     }
@@ -52,7 +55,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
         }
 
         String path = request.getRequestURI();
-        String clientIp = extractClientIp(request);
+        String clientIp = clientIpResolver.resolve(request);
 
         if ("/api/create".equals(path)) {
             long capacity = appProperties.getRateLimit().getCreateCapacity();
@@ -96,14 +99,5 @@ public class RateLimitFilter extends OncePerRequestFilter {
                 response.getWriter(),
                 new ErrorResponse(false, "Too many requests. Please try again later.")
         );
-    }
-
-    private static String extractClientIp(HttpServletRequest request) {
-        String forwardedFor = request.getHeader("X-Forwarded-For");
-        if (forwardedFor != null && !forwardedFor.isBlank()) {
-            return forwardedFor.split(",")[0].trim();
-        }
-        String remoteAddr = request.getRemoteAddr();
-        return remoteAddr != null ? remoteAddr : "unknown";
     }
 }

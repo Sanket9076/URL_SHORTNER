@@ -8,6 +8,7 @@ import com.urlshortener.dto.UrlAnalyticsResponse;
 import com.urlshortener.exception.ResourceNotFoundException;
 import com.urlshortener.model.User;
 import com.urlshortener.repository.UserRepository;
+import com.urlshortener.security.ClientIpResolver;
 import com.urlshortener.security.JwtAuthenticationFilter;
 import com.urlshortener.security.JwtService;
 import com.urlshortener.security.RateLimitFilter;
@@ -46,7 +47,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest({ShortUrlController.class, RedirectController.class})
-@Import({SecurityConfig.class, JwtService.class, JwtAuthenticationFilter.class, RateLimitFilter.class})
+@Import({SecurityConfig.class, JwtService.class, JwtAuthenticationFilter.class, RateLimitFilter.class, ClientIpResolver.class})
 @EnableConfigurationProperties(AppProperties.class)
 class ShortUrlControllerTest {
 
@@ -90,6 +91,23 @@ class ShortUrlControllerTest {
                 .andExpect(status().isTooManyRequests())
                 .andExpect(header().string("Retry-After", "45"))
                 .andExpect(jsonPath("$.success").value(false));
+    }
+
+    @Test
+    void spoofedForwardedForHeaderCannotBypassRateLimitKey() throws Exception {
+        mockMvc.perform(post("/api/create")
+                        .header("X-Forwarded-For", "203.0.113.99")
+                        .with(req -> {
+                            req.setRemoteAddr("198.51.100.1");
+                            return req;
+                        })
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"url":"https://example.com"}
+                                """))
+                .andExpect(status().isOk());
+
+        verify(rateLimitService).tryConsume(eq("create:ip:198.51.100.1"), any(Long.class), any(Long.class));
     }
 
     @Test

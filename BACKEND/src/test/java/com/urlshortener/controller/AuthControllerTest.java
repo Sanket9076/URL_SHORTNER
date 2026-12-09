@@ -6,6 +6,7 @@ import com.urlshortener.dto.AuthResponse;
 import com.urlshortener.dto.UserResponse;
 import com.urlshortener.model.User;
 import com.urlshortener.repository.UserRepository;
+import com.urlshortener.security.ClientIpResolver;
 import com.urlshortener.security.JwtAuthenticationFilter;
 import com.urlshortener.security.JwtService;
 import com.urlshortener.security.RateLimitFilter;
@@ -33,7 +34,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(AuthController.class)
-@Import({SecurityConfig.class, JwtService.class, JwtAuthenticationFilter.class, RateLimitFilter.class})
+@Import({SecurityConfig.class, JwtService.class, JwtAuthenticationFilter.class, RateLimitFilter.class, ClientIpResolver.class})
 @EnableConfigurationProperties(AppProperties.class)
 class AuthControllerTest {
 

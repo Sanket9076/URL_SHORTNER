@@ -17,6 +17,7 @@ public class AppProperties {
     private long cacheTtlSeconds = 3600L;
     private long clickFlushIntervalMs = 10_000L;
     private int urlMaxLength = 2048;
+    private int trustedProxyCount = 0;
     private String analyticsSalt = "dev-analytics-salt-change-in-prod";
     private RateLimit rateLimit = new RateLimit();
     private SafeBrowsing safeBrowsing = new SafeBrowsing();
@@ -91,6 +92,14 @@ public class AppProperties {
 
     public void setUrlMaxLength(int urlMaxLength) {
         this.urlMaxLength = urlMaxLength;
+    }
+
+    public int getTrustedProxyCount() {
+        return trustedProxyCount;
+    }
+
+    public void setTrustedProxyCount(int trustedProxyCount) {
+        this.trustedProxyCount = trustedProxyCount;
     }
 
     public String getAnalyticsSalt() {

@@ -1,6 +1,7 @@
 package com.urlshortener.controller;
 
 import com.urlshortener.dto.ClickMetadata;
+import com.urlshortener.security.ClientIpResolver;
 import com.urlshortener.service.AnalyticsService;
 import com.urlshortener.service.ShortUrlService;
 import com.urlshortener.service.ShortUrlService.RedirectResolution;
@@ -24,10 +25,16 @@ public class RedirectController {
 
     private final ShortUrlService shortUrlService;
     private final AnalyticsService analyticsService;
+    private final ClientIpResolver clientIpResolver;
 
-    public RedirectController(ShortUrlService shortUrlService, AnalyticsService analyticsService) {
+    public RedirectController(
+            ShortUrlService shortUrlService,
+            AnalyticsService analyticsService,
+            ClientIpResolver clientIpResolver
+    ) {
         this.shortUrlService = shortUrlService;
         this.analyticsService = analyticsService;
+        this.clientIpResolver = clientIpResolver;
     }
 
     @GetMapping("/{shortCode:[a-zA-Z0-9_-]+}")
@@ -65,22 +72,18 @@ public class RedirectController {
         return ResponseEntity.status(status).contentType(MediaType.TEXT_HTML).body(body);
     }
 
-    private static ClickMetadata extractMetadata(HttpServletRequest request) {
+    private ClickMetadata extractMetadata(HttpServletRequest request) {
         String country = firstNonBlank(
                 request.getHeader("CF-IPCountry"),
                 request.getHeader("X-Vercel-IP-Country"),
                 request.getHeader("CloudFront-Viewer-Country"),
                 request.getHeader("X-Country-Code")
         );
-        String forwarded = request.getHeader("X-Forwarded-For");
-        String clientIp = (forwarded != null && !forwarded.isBlank())
-                ? forwarded.split(",")[0].trim()
-                : request.getRemoteAddr();
         return new ClickMetadata(
                 request.getHeader(HttpHeaders.REFERER),
                 country,
                 request.getHeader(HttpHeaders.USER_AGENT),
-                clientIp
+                clientIpResolver.resolve(request)
         );
     }
 
