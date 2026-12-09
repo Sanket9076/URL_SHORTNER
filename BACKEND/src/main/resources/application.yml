@@ -24,6 +24,7 @@ app:
   cookie-same-site: ${COOKIE_SAME_SITE:Lax}
   cache-ttl-seconds: ${CACHE_TTL_SECONDS:3600}
   click-flush-interval-ms: ${CLICK_FLUSH_INTERVAL_MS:10000}
+  click-event-retention-days: ${CLICK_EVENT_RETENTION_DAYS:90}
   url-max-length: ${URL_MAX_LENGTH:2048}
   trusted-proxy-count: ${TRUSTED_PROXY_COUNT:0}
   analytics-salt: ${ANALYTICS_SALT:dev-analytics-salt-change-in-prod}

@@ -189,6 +189,9 @@ class UrlShortenerIntegrationTest {
                 idx.getIndexFields().size() == 2
                         && "url_id".equals(idx.getIndexFields().get(0).getKey())
                         && "timestamp".equals(idx.getIndexFields().get(1).getKey()));
+        assertThat(clickIndexes).anyMatch(idx ->
+                idx.getExpireAfter().isPresent()
+                        && idx.getIndexFields().stream().anyMatch(f -> "timestamp".equals(f.getKey())));
 
         Cookie authCookie = registerAndGetCookie("dup-check@example.com");
 

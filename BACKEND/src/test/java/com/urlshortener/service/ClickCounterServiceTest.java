@@ -17,7 +17,11 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.startsWith;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -59,18 +63,28 @@ class ClickCounterServiceTest {
     }
 
     @Test
-    void flushBufferedClicksPersistsToMongoAndSubtractsDelta() {
+    void flushBufferedClicksClaimsViaAtomicRenameAndDeletesBatchKey() {
+        when(redisTemplate.hasKey(ClickCounterService.CLICKS_BUFFER_KEY)).thenReturn(true);
         when(redisTemplate.opsForHash()).thenReturn(hashOperations);
-        when(hashOperations.entries(ClickCounterService.CLICKS_BUFFER_KEY))
+        when(hashOperations.entries(startsWith(ClickCounterService.CLICKS_FLUSH_PREFIX)))
                 .thenReturn(Map.of("abc1234", "5"));
-        when(hashOperations.increment(ClickCounterService.CLICKS_BUFFER_KEY, "abc1234", -5L))
-                .thenReturn(0L);
 
         clickCounterService.flushBufferedClicks();
 
+        verify(redisTemplate).rename(eq(ClickCounterService.CLICKS_BUFFER_KEY), startsWith(ClickCounterService.CLICKS_FLUSH_PREFIX));
         verify(mongoTemplate).updateFirst(any(Query.class), any(Update.class), eq(ShortUrl.class));
-        verify(hashOperations).increment(ClickCounterService.CLICKS_BUFFER_KEY, "abc1234", -5L);
-        verify(hashOperations).delete(ClickCounterService.CLICKS_BUFFER_KEY, "abc1234");
+        verify(redisTemplate).delete(startsWith(ClickCounterService.CLICKS_FLUSH_PREFIX));
+    }
+
+    @Test
+    void flushSkipsGracefullyWhenAnotherInstanceAlreadyRenamedKey() {
+        when(redisTemplate.hasKey(ClickCounterService.CLICKS_BUFFER_KEY)).thenReturn(true);
+        doThrow(new QueryTimeoutException("ERR no such key"))
+                .when(redisTemplate).rename(eq(ClickCounterService.CLICKS_BUFFER_KEY), anyString());
+
+        clickCounterService.flushBufferedClicks();
+
+        verify(mongoTemplate, never()).updateFirst(any(Query.class), any(Update.class), eq(ShortUrl.class));
     }
 
     @Test

@@ -4,6 +4,7 @@ import com.mongodb.MongoCommandException;
 import com.urlshortener.model.ClickEvent;
 import com.urlshortener.model.ShortUrl;
 import com.urlshortener.model.User;
+import org.bson.Document;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
@@ -16,13 +17,13 @@ import org.springframework.data.mongodb.core.index.Index;
 import org.springframework.data.mongodb.core.index.IndexDefinition;
 import org.springframework.data.mongodb.core.index.IndexInfo;
 import org.springframework.stereotype.Component;
-import org.bson.Document;
 
+import java.time.Duration;
 import java.util.List;
 
 /**
- * Ensures required MongoDB indexes exist on startup even when {@code auto-index-creation}
- * is disabled, avoiding conflicts with legacy index names.
+ * Ensures required MongoDB indexes (including the {@link ClickEvent} TTL index) exist on startup
+ * even when {@code auto-index-creation} is disabled.
  */
 @Component
 public class MongoIndexConfig implements ApplicationRunner {
@@ -31,9 +32,11 @@ public class MongoIndexConfig implements ApplicationRunner {
     private static final int INDEX_OPTIONS_CONFLICT_CODE = 85;
 
     private final MongoTemplate mongoTemplate;
+    private final AppProperties appProperties;
 
-    public MongoIndexConfig(MongoTemplate mongoTemplate) {
+    public MongoIndexConfig(MongoTemplate mongoTemplate, AppProperties appProperties) {
         this.mongoTemplate = mongoTemplate;
+        this.appProperties = appProperties;
     }
 
     @Override
@@ -50,6 +53,12 @@ public class MongoIndexConfig implements ApplicationRunner {
         Document compoundKeys = new Document("url_id", 1).append("timestamp", -1);
         ensureCompoundIndexSafe(ClickEvent.class,
                 new CompoundIndexDefinition(compoundKeys).named("idx_click_events_url_ts"));
+
+        long retentionDays = Math.max(1L, appProperties.getClickEventRetentionDays());
+        ensureIndexSafe(ClickEvent.class, "timestamp", false,
+                new Index().on("timestamp", Sort.Direction.ASC)
+                        .expire(Duration.ofDays(retentionDays))
+                        .named("idx_click_events_ttl"));
     }
 
     private void ensureIndexSafe(

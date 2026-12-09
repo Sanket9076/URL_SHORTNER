@@ -16,6 +16,7 @@ public class AppProperties {
     private String cookieSameSite = "Lax";
     private long cacheTtlSeconds = 3600L;
     private long clickFlushIntervalMs = 10_000L;
+    private long clickEventRetentionDays = 90L;
     private int urlMaxLength = 2048;
     private int trustedProxyCount = 0;
     private String analyticsSalt = "dev-analytics-salt-change-in-prod";
@@ -84,6 +85,14 @@ public class AppProperties {
 
     public void setClickFlushIntervalMs(long clickFlushIntervalMs) {
         this.clickFlushIntervalMs = clickFlushIntervalMs;
+    }
+
+    public long getClickEventRetentionDays() {
+        return clickEventRetentionDays;
+    }
+
+    public void setClickEventRetentionDays(long clickEventRetentionDays) {
+        this.clickEventRetentionDays = clickEventRetentionDays;
     }
 
     public int getUrlMaxLength() {
