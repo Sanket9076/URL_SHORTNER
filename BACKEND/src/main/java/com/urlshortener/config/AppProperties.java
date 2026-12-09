@@ -21,6 +21,7 @@ public class AppProperties {
     private int urlMaxLength = 2048;
     private int trustedProxyCount = 0;
     private String analyticsSalt = "dev-analytics-salt-change-in-prod";
+    private String metricsToken = "";
     private RateLimit rateLimit = new RateLimit();
     private SafeBrowsing safeBrowsing = new SafeBrowsing();
 
@@ -126,6 +127,14 @@ public class AppProperties {
 
     public void setAnalyticsSalt(String analyticsSalt) {
         this.analyticsSalt = analyticsSalt;
+    }
+
+    public String getMetricsToken() {
+        return metricsToken;
+    }
+
+    public void setMetricsToken(String metricsToken) {
+        this.metricsToken = metricsToken;
     }
 
     public RateLimit getRateLimit() {

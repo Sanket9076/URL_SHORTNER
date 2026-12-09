@@ -3,7 +3,9 @@ package com.urlshortener.config;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.urlshortener.dto.ErrorResponse;
 import com.urlshortener.security.JwtAuthenticationFilter;
+import com.urlshortener.security.MetricsTokenFilter;
 import com.urlshortener.security.RateLimitFilter;
+import org.springframework.beans.factory.ObjectProvider;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -36,17 +38,20 @@ public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final RateLimitFilter rateLimitFilter;
+    private final MetricsTokenFilter metricsTokenFilter;
     private final AppProperties appProperties;
     private final ObjectMapper objectMapper;
 
     public SecurityConfig(
             JwtAuthenticationFilter jwtAuthenticationFilter,
             RateLimitFilter rateLimitFilter,
+            ObjectProvider<MetricsTokenFilter> metricsTokenFilterProvider,
             AppProperties appProperties,
             ObjectMapper objectMapper
     ) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
         this.rateLimitFilter = rateLimitFilter;
+        this.metricsTokenFilter = metricsTokenFilterProvider.getIfAvailable(() -> new MetricsTokenFilter(appProperties));
         this.appProperties = appProperties;
         this.objectMapper = objectMapper;
     }
@@ -75,11 +80,14 @@ public class SecurityConfig {
                                 "/api/auth/logout",
                                 "/api/create"
                         ).permitAll()
+                        .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
+                        .requestMatchers("/actuator/**").authenticated()
                         .requestMatchers("/api/**").authenticated()
                         .requestMatchers(HttpMethod.GET, "/{shortCode}").permitAll()
                         .requestMatchers(HttpMethod.POST, "/{shortCode}/unlock").permitAll()
                         .anyRequest().authenticated())
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(metricsTokenFilter, JwtAuthenticationFilter.class)
                 .addFilterAfter(rateLimitFilter, JwtAuthenticationFilter.class);
 
         return http.build();

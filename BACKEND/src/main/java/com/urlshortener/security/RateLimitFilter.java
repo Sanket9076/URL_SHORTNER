@@ -4,6 +4,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.urlshortener.config.AppProperties;
 import com.urlshortener.dto.ErrorResponse;
 import com.urlshortener.security.RateLimitService.RateLimitDecision;
+import com.urlshortener.service.UrlMetrics;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -29,6 +32,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
     private final ClientIpResolver clientIpResolver;
     private final AppProperties appProperties;
     private final ObjectMapper objectMapper;
+    private final UrlMetrics urlMetrics;
 
     public RateLimitFilter(
             RateLimitService rateLimitService,
@@ -36,10 +40,38 @@ public class RateLimitFilter extends OncePerRequestFilter {
             AppProperties appProperties,
             ObjectMapper objectMapper
     ) {
+        this(rateLimitService, clientIpResolver, appProperties, objectMapper, new UrlMetrics());
+    }
+
+    @Autowired
+    public RateLimitFilter(
+            RateLimitService rateLimitService,
+            ClientIpResolver clientIpResolver,
+            AppProperties appProperties,
+            ObjectMapper objectMapper,
+            ObjectProvider<UrlMetrics> urlMetricsProvider
+    ) {
+        this(
+                rateLimitService,
+                clientIpResolver,
+                appProperties,
+                objectMapper,
+                urlMetricsProvider.getIfAvailable(UrlMetrics::new)
+        );
+    }
+
+    private RateLimitFilter(
+            RateLimitService rateLimitService,
+            ClientIpResolver clientIpResolver,
+            AppProperties appProperties,
+            ObjectMapper objectMapper,
+            UrlMetrics urlMetrics
+    ) {
         this.rateLimitService = rateLimitService;
         this.clientIpResolver = clientIpResolver;
         this.appProperties = appProperties;
         this.objectMapper = objectMapper;
+        this.urlMetrics = urlMetrics;
     }
 
     @Override
@@ -63,7 +95,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
             RateLimitDecision ipDecision = rateLimitService.tryConsume("create:ip:" + clientIp, capacity, window);
             if (!ipDecision.allowed()) {
-                rejectTooManyRequests(response, ipDecision.retryAfterSeconds());
+                rejectTooManyRequests(response, path, ipDecision.retryAfterSeconds());
                 return;
             }
 
@@ -72,7 +104,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
                 RateLimitDecision userDecision =
                         rateLimitService.tryConsume("create:user:" + principal.id(), capacity, window);
                 if (!userDecision.allowed()) {
-                    rejectTooManyRequests(response, userDecision.retryAfterSeconds());
+                    rejectTooManyRequests(response, path, userDecision.retryAfterSeconds());
                     return;
                 }
             }
@@ -83,7 +115,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
             RateLimitDecision decision =
                     rateLimitService.tryConsume("auth:ip:" + clientIp + ":" + path, capacity, window);
             if (!decision.allowed()) {
-                rejectTooManyRequests(response, decision.retryAfterSeconds());
+                rejectTooManyRequests(response, path, decision.retryAfterSeconds());
                 return;
             }
         }
@@ -91,7 +123,12 @@ public class RateLimitFilter extends OncePerRequestFilter {
         filterChain.doFilter(request, response);
     }
 
-    private void rejectTooManyRequests(HttpServletResponse response, long retryAfterSeconds) throws IOException {
+    private void rejectTooManyRequests(
+            HttpServletResponse response,
+            String endpoint,
+            long retryAfterSeconds
+    ) throws IOException {
+        urlMetrics.recordRateLimit429(endpoint);
         response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
         response.setHeader(HttpHeaders.RETRY_AFTER, String.valueOf(Math.max(1L, retryAfterSeconds)));
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);

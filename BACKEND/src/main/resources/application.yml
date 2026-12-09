@@ -35,7 +35,21 @@ app:
     create-window-seconds: ${RATE_LIMIT_CREATE_WINDOW_SECONDS:60}
     auth-capacity: ${RATE_LIMIT_AUTH_CAPACITY:10}
     auth-window-seconds: ${RATE_LIMIT_AUTH_WINDOW_SECONDS:60}
+  metrics-token: ${METRICS_TOKEN:}
   safe-browsing:
     enabled: ${SAFE_BROWSING_ENABLED:false}
     api-key: ${SAFE_BROWSING_API_KEY:}
     endpoint: ${SAFE_BROWSING_ENDPOINT:https://safebrowsing.googleapis.com/v4/threatMatches:find}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    prometheus:
+      access: unrestricted
+  metrics:
+    distribution:
+      percentiles-histogram:
+        urlshortener.redirect.latency: true

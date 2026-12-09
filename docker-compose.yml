@@ -66,6 +66,7 @@ services:
       RATE_LIMIT_AUTH_WINDOW_SECONDS: ${RATE_LIMIT_AUTH_WINDOW_SECONDS:-60}
       SAFE_BROWSING_ENABLED: ${SAFE_BROWSING_ENABLED:-false}
       SAFE_BROWSING_API_KEY: ${SAFE_BROWSING_API_KEY:-}
+      METRICS_TOKEN: ${METRICS_TOKEN:-local-prometheus-scrape-token}
 
   frontend:
     build:
@@ -80,6 +81,38 @@ services:
     ports:
       - "5173:80"
 
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    container_name: url-shortener-prometheus
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+
+  grafana:
+    image: grafana/grafana:11.2.0
+    container_name: url-shortener-grafana
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+
 volumes:
   mongo_data:
   redis_data:
+  prometheus_data:
+  grafana_data:

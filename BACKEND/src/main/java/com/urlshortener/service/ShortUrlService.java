@@ -8,6 +8,7 @@ import com.urlshortener.dto.ShortUrlResponse;
 import com.urlshortener.model.RoutingRule;
 import com.urlshortener.service.SmartRoutingService.RoutingDecision;
 import com.urlshortener.service.UrlCacheService.CachedSmartLink;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import com.urlshortener.exception.BadRequestException;
 import com.urlshortener.exception.ConflictException;
@@ -51,6 +52,7 @@ public class ShortUrlService {
     private final SmartRoutingService smartRoutingService;
     private final PasswordEncoder passwordEncoder;
     private final AppProperties appProperties;
+    private final UrlMetrics urlMetrics;
     private final SecureRandom secureRandom = new SecureRandom();
 
     public ShortUrlService(
@@ -68,7 +70,8 @@ public class ShortUrlService {
                 urlValidationService,
                 new SmartRoutingService(urlValidationService),
                 passwordEncoder,
-                appProperties
+                appProperties,
+                new UrlMetrics()
         );
     }
 
@@ -80,7 +83,30 @@ public class ShortUrlService {
             UrlValidationService urlValidationService,
             SmartRoutingService smartRoutingService,
             PasswordEncoder passwordEncoder,
-            AppProperties appProperties
+            AppProperties appProperties,
+            ObjectProvider<UrlMetrics> urlMetricsProvider
+    ) {
+        this(
+                shortUrlRepository,
+                urlCacheService,
+                clickCounterService,
+                urlValidationService,
+                smartRoutingService,
+                passwordEncoder,
+                appProperties,
+                urlMetricsProvider.getIfAvailable(UrlMetrics::new)
+        );
+    }
+
+    private ShortUrlService(
+            ShortUrlRepository shortUrlRepository,
+            UrlCacheService urlCacheService,
+            ClickCounterService clickCounterService,
+            UrlValidationService urlValidationService,
+            SmartRoutingService smartRoutingService,
+            PasswordEncoder passwordEncoder,
+            AppProperties appProperties,
+            UrlMetrics urlMetrics
     ) {
         this.shortUrlRepository = shortUrlRepository;
         this.urlCacheService = urlCacheService;
@@ -89,6 +115,7 @@ public class ShortUrlService {
         this.smartRoutingService = smartRoutingService;
         this.passwordEncoder = passwordEncoder;
         this.appProperties = appProperties;
+        this.urlMetrics = urlMetrics;
     }
 
     public CreateShortUrlResponse createShortUrl(String rawUrl, String rawSlug, String userId) {
@@ -166,12 +193,14 @@ public class ShortUrlService {
     public RedirectResolution resolveForRedirect(String shortCode, String userAgent, String country) {
         Optional<String> cached = urlCacheService.getDestination(shortCode);
         if (cached.isPresent()) {
+            urlMetrics.recordCacheHit();
             clickCounterService.recordClick(shortCode);
             return new RedirectResolution.Redirect(cached.get());
         }
 
         Optional<CachedSmartLink> cachedSmart = urlCacheService.getSmartLink(shortCode);
         if (cachedSmart.isPresent()) {
+            urlMetrics.recordCacheHit();
             CachedSmartLink smart = cachedSmart.get();
             RoutingDecision decision = smartRoutingService.resolve(
                     smart.defaultUrl(), smart.rules(), userAgent, country
@@ -182,6 +211,7 @@ public class ShortUrlService {
             );
         }
 
+        urlMetrics.recordCacheMiss();
         ShortUrl entity = shortUrlRepository.findByShortUrl(shortCode)
                 .orElseThrow(() -> new ResourceNotFoundException("Short URL not found"));
 

@@ -1,0 +1,12 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: url-shortener-backend
+    metrics_path: /actuator/prometheus
+    authorization:
+      type: Bearer
+      credentials: local-prometheus-scrape-token
+    static_configs:
+      - targets: ["backend:8080"]

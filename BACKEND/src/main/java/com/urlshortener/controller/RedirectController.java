@@ -5,6 +5,9 @@ import com.urlshortener.security.ClientIpResolver;
 import com.urlshortener.service.AnalyticsService;
 import com.urlshortener.service.ShortUrlService;
 import com.urlshortener.service.ShortUrlService.RedirectResolution;
+import com.urlshortener.service.UrlMetrics;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -26,27 +29,69 @@ public class RedirectController {
     private final ShortUrlService shortUrlService;
     private final AnalyticsService analyticsService;
     private final ClientIpResolver clientIpResolver;
+    private final UrlMetrics urlMetrics;
 
     public RedirectController(
             ShortUrlService shortUrlService,
             AnalyticsService analyticsService,
             ClientIpResolver clientIpResolver
     ) {
+        this(shortUrlService, analyticsService, clientIpResolver, new UrlMetrics());
+    }
+
+    @Autowired
+    public RedirectController(
+            ShortUrlService shortUrlService,
+            AnalyticsService analyticsService,
+            ClientIpResolver clientIpResolver,
+            ObjectProvider<UrlMetrics> urlMetricsProvider
+    ) {
+        this(
+                shortUrlService,
+                analyticsService,
+                clientIpResolver,
+                urlMetricsProvider.getIfAvailable(UrlMetrics::new)
+        );
+    }
+
+    private RedirectController(
+            ShortUrlService shortUrlService,
+            AnalyticsService analyticsService,
+            ClientIpResolver clientIpResolver,
+            UrlMetrics urlMetrics
+    ) {
         this.shortUrlService = shortUrlService;
         this.analyticsService = analyticsService;
         this.clientIpResolver = clientIpResolver;
+        this.urlMetrics = urlMetrics;
     }
 
     @GetMapping("/{shortCode:[a-zA-Z0-9_-]+}")
     public ResponseEntity<?> redirect(@PathVariable String shortCode, HttpServletRequest request) {
-        String userAgent = request.getHeader(HttpHeaders.USER_AGENT);
-        String country = extractCountry(request);
-        return toResponse(
-                shortCode,
-                shortUrlService.resolveForRedirect(shortCode, userAgent, country),
-                request,
-                country
-        );
+        long startNanos = System.nanoTime();
+        String outcome = "error";
+        try {
+            String userAgent = request.getHeader(HttpHeaders.USER_AGENT);
+            String country = extractCountry(request);
+            RedirectResolution resolution = shortUrlService.resolveForRedirect(shortCode, userAgent, country);
+            outcome = outcomeTag(resolution);
+            return toResponse(shortCode, resolution, request, country);
+        } finally {
+            urlMetrics.recordRedirectLatency(outcome, System.nanoTime() - startNanos);
+        }
+    }
+
+    private static String outcomeTag(RedirectResolution resolution) {
+        if (resolution instanceof RedirectResolution.Redirect) {
+            return "redirect";
+        }
+        if (resolution instanceof RedirectResolution.Expired) {
+            return "expired";
+        }
+        if (resolution instanceof RedirectResolution.PasswordRequired) {
+            return "password_required";
+        }
+        return "invalid_password";
     }
 
     @PostMapping(value = "/{shortCode:[a-zA-Z0-9_-]+}/unlock",

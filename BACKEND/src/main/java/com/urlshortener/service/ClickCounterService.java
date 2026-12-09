@@ -3,6 +3,8 @@ package com.urlshortener.service;
 import com.urlshortener.model.ShortUrl;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
@@ -32,16 +34,36 @@ public class ClickCounterService {
 
     private final StringRedisTemplate redisTemplate;
     private final MongoTemplate mongoTemplate;
+    private final UrlMetrics urlMetrics;
 
     public ClickCounterService(StringRedisTemplate redisTemplate, MongoTemplate mongoTemplate) {
+        this(redisTemplate, mongoTemplate, new UrlMetrics());
+    }
+
+    @Autowired
+    public ClickCounterService(
+            StringRedisTemplate redisTemplate,
+            MongoTemplate mongoTemplate,
+            ObjectProvider<UrlMetrics> urlMetricsProvider
+    ) {
+        this(redisTemplate, mongoTemplate, urlMetricsProvider.getIfAvailable(UrlMetrics::new));
+    }
+
+    private ClickCounterService(
+            StringRedisTemplate redisTemplate,
+            MongoTemplate mongoTemplate,
+            UrlMetrics urlMetrics
+    ) {
         this.redisTemplate = redisTemplate;
         this.mongoTemplate = mongoTemplate;
+        this.urlMetrics = urlMetrics;
     }
 
     @Async("clickTaskExecutor")
     public void recordClick(String shortCode) {
         try {
             redisTemplate.opsForHash().increment(CLICKS_BUFFER_KEY, shortCode, 1L);
+            urlMetrics.markClickPending();
         } catch (DataAccessException ex) {
             log.warn("Redis click buffer unavailable for {}, writing directly to MongoDB: {}",
                     shortCode, ex.getMessage());
@@ -64,6 +86,7 @@ public class ClickCounterService {
             return;
         }
 
+        long startNanos = System.nanoTime();
         try {
             Map<Object, Object> entries = redisTemplate.opsForHash().entries(flushingKey);
             if (entries != null && !entries.isEmpty()) {
@@ -76,6 +99,7 @@ public class ClickCounterService {
                 }
             }
             redisTemplate.delete(flushingKey);
+            urlMetrics.markClickFlushCompleted(System.nanoTime() - startNanos);
         } catch (DataAccessException ex) {
             log.warn("Error draining claimed click buffer {}: {}", flushingKey, ex.getMessage());
         }
